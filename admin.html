@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Админка голосования</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&family=Manrope:wght@400;600;700&display=swap&subset=cyrillic" rel="stylesheet">
+<style>
+:root{--night:#1c0f2e;--plum:#2d1650;--line:rgba(246,211,138,.22);--gold:#f6d38a;--coral:#ff6a5c;--ivory:#fff8ec;--mute:#b9a9d6;--ok:#7fe3b1;
+  --display:"Unbounded","Arial Black",system-ui,sans-serif;--body:"Manrope",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:var(--ivory);font:400 16px/1.5 var(--body);
+  background:radial-gradient(900px 600px at 80% -10%,var(--plum),transparent 70%),var(--night);background-attachment:fixed;
+  padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+.wrap{max-width:720px;margin:0 auto;padding:28px 16px 80px}
+h1,h2,h3{font-family:var(--display);font-weight:700;margin:0;line-height:1.2}
+h1{font-size:26px} h2{font-size:18px;margin-bottom:14px} h3{font-size:15px;margin:0 0 8px}
+p{margin:0}.mute{color:var(--mute)}.hide{display:none!important}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+.ver{position:fixed;top:calc(env(safe-area-inset-top) + 6px);left:10px;font-size:12px;color:var(--mute);opacity:.8;z-index:5;pointer-events:none}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:24px}
+.link{background:none;border:0;color:var(--gold);padding:8px 0;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.sec{border:1px solid var(--line);background:rgba(255,255,255,.04);border-radius:14px;padding:18px;margin-bottom:20px}
+label{display:block;font-weight:600;margin:12px 0 5px;font-size:14px}
+input,select,textarea{width:100%;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.06);font-size:16px}
+select option{color:#111}
+textarea{min-height:90px;resize:vertical}
+input[type=checkbox]{width:auto;margin-right:8px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.btn{padding:11px 18px;border:0;border-radius:10px;background:var(--gold);color:#2a1500;font-weight:700;cursor:pointer;margin-top:14px}
+.btn.ghost{background:none;border:1px solid var(--line);color:var(--ivory)}
+.btn.on{background:var(--ok);color:#06281a}
+.btn.sm{padding:7px 12px;margin:0;font-size:14px}
+.btn.danger{background:none;border:1px solid var(--coral);color:var(--coral)}
+.item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.item:last-child{border-bottom:0}
+.item b{overflow-wrap:anywhere}
+.num{font-family:var(--display);color:var(--gold);margin-right:10px}
+.pill{display:inline-block;padding:2px 10px;border-radius:999px;border:1px solid var(--line);font-size:13px;color:var(--gold)}
+.res{position:relative;display:flex;justify-content:space-between;gap:12px;padding:9px 12px;border-radius:9px;margin-bottom:6px;overflow:hidden;border:1px solid var(--line)}
+.res i{position:absolute;inset:0 auto 0 0;background:rgba(246,211,138,.2)}
+.res span,.res b{position:relative}
+.res.lead{border-color:var(--gold)}
+.small{font-size:14px;color:var(--mute)}
+.err{color:var(--coral);font-weight:600;min-height:1.5em;margin-top:10px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ok);color:#06281a;padding:10px 18px;border-radius:10px;font-weight:700;z-index:20;max-width:90vw}
+.toast.bad{background:var(--coral);color:#2b0505}
+.pollbtn{width:100%;text-align:left;cursor:pointer;background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px}
+</style>
+</head>
+<body>
+<div class="ver">Admin_v.1.001.000</div>
+<div class="wrap">
+
+  <section id="auth" class="hide">
+    <h1>Админка</h1>
+    <form id="login" novalidate>
+      <label for="phone">Номер телефона</label>
+      <input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+7 701 123 45 67">
+      <label for="pass">Пароль</label>
+      <input id="pass" type="password" autocomplete="current-password">
+      <button class="btn" type="submit">Войти</button>
+      <p class="err" id="auth-err" role="alert"></p>
+    </form>
+  </section>
+
+  <section id="denied" class="hide">
+    <h1>Нет доступа</h1>
+    <p class="mute" style="margin:10px 0">Этот аккаунт не является администратором.</p>
+    <button class="link" data-act="logout">Выйти</button>
+  </section>
+
+  <section id="app" class="hide">
+    <div class="top">
+      <a class="link" href="./">← К голосованию</a>
+      <button class="link" data-act="logout">Выйти</button>
+    </div>
+    <div id="view"></div>
+  </section>
+</div>
+<div class="toast hide" id="toast" role="status"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// ===== Скопируйте сюда те же две строки, что в index.html =====
+const SUPABASE_URL = 'https://XXXXXXXX.supabase.co';
+const SUPABASE_ANON_KEY = 'ВСТАВЬТЕ_PUBLIC_ANON_KEY';
+// ==============================================================
+
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const $ = s => document.querySelector(s);
+const S = { uid:null, polls:[], poll:null, noms:[], cands:[], profs:[], revealed:new Set(), counts:{}, results:{}, ballots:{}, showB:new Set(), allow:0 };
+const STATUS = { draft:'Черновик', open:'Голосование идёт', closed:'Закрыто', revealed:'Итоги объявлены' };
+const PRIV = { open:'Открытое: после итогов все видят, кто за кого', organizer:'Закрытое: кто за кого видит только админ', anonymous:'Анонимное: связь голоса с человеком не хранится' };
+let timer = null;
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function normPhone(raw){ let d = String(raw).replace(/\D/g,''); if (/^8\d{10}$/.test(d)) d = '7'+d.slice(1); if (/^\d{10}$/.test(d)) d = '7'+d; return d; }
+function toast(m, bad){ const t = $('#toast'); t.textContent = m; t.className = 'toast' + (bad ? ' bad' : ''); clearTimeout(toast.t); toast.t = setTimeout(() => t.className = 'toast hide', 3500); }
+async function run(p, ok){ const { data, error } = await p; if (error){ toast(error.message || 'Ошибка', true); return null; } if (ok) toast(ok); return data === null ? true : data; }
+const show = id => ['auth','denied','app'].forEach(x => $('#'+x).classList.toggle('hide', x !== id));
+
+/* ---------- вход ---------- */
+$('#login').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const err = $('#auth-err'); err.textContent = '';
+  if (!/^[\x20-\x7E]+$/.test(SUPABASE_ANON_KEY) || SUPABASE_URL.includes('XXXX')) return err.textContent = 'Вставьте адрес и ключ Supabase в admin.html.';
+  const { error } = await sb.auth.signInWithPassword({ email: normPhone($('#phone').value) + '@vote.local', password: $('#pass').value });
+  if (error) err.textContent = /invalid login/i.test(error.message) ? 'Неверный номер или пароль.' : 'Не получилось войти: ' + error.message;
+});
+sb.auth.onAuthStateChange((_e, session) => {
+  if (session?.user) { if (S.uid !== session.user.id) boot(session.user.id); }
+  else { S.uid = null; clearInterval(timer); show('auth'); }
+});
+async function boot(uid){
+  S.uid = uid;
+  const { data: me } = await sb.from('profiles').select('is_admin').eq('id', uid).maybeSingle();
+  if (!me?.is_admin) return show('denied');
+  show('app'); await loadPolls();
+}
+
+/* ---------- данные ---------- */
+async function loadPolls(){
+  clearInterval(timer);
+  const data = await run(sb.from('polls').select('*').order('created_at', { ascending:false }));
+  S.polls = data || []; S.poll = null; render();
+}
+async function loadPoll(id){
+  const [p, n, c, pr, al] = await Promise.all([
+    sb.from('polls').select('*').eq('id', id).single(),
+    sb.from('nominations').select('*').eq('poll_id', id).order('sort_order').order('created_at'),
+    sb.from('candidates').select('*').eq('poll_id', id).order('created_at'),
+    sb.from('profiles').select('id,display_name,phone').order('display_name'),
+    sb.from('poll_allowlist').select('phone', { count:'exact', head:true }).eq('poll_id', id)
+  ]);
+  S.poll = p.data; S.noms = n.data || []; S.cands = (c.data || []).map((x,i) => ({ ...x, number:i+1 })); S.profs = pr.data || []; S.allow = al.count || 0;
+  render(); await loadLive();
+  clearInterval(timer); timer = setInterval(() => { if (!document.hidden && S.poll) loadLive(); }, 10000);
+}
+async function loadLive(){
+  if (!S.poll) return;
+  const ids = S.noms.map(n => n.id);
+  if (!ids.length) { renderLive(); return; }
+  const [rv, rc] = await Promise.all([
+    sb.from('nomination_reveals').select('nomination_id').in('nomination_id', ids),
+    sb.from('vote_receipts').select('nomination_id').in('nomination_id', ids)
+  ]);
+  S.revealed = new Set((rv.data || []).map(r => r.nomination_id));
+  S.counts = {}; (rc.data || []).forEach(r => S.counts[r.nomination_id] = (S.counts[r.nomination_id] || 0) + 1);
+  await Promise.all(S.noms.map(async n => {
+    const { data } = await sb.rpc('get_results', { p_nomination: n.id });
+    S.results[n.id] = (data || []).map(r => ({ ...r, votes:Number(r.votes) }));
+    if (S.showB.has(n.id)) { const b = await sb.rpc('get_ballots', { p_nomination: n.id }); S.ballots[n.id] = b.data || []; }
+  }));
+  renderLive();
+}
+
+/* ---------- отрисовка ---------- */
+function render(){
+  const v = $('#view');
+  if (!S.poll) {
+    v.innerHTML = `<div class="top" style="margin-top:-8px"><h1>Голосования</h1></div>
+      <form id="newpoll" class="sec"><h3>Новое голосование</h3>
+        <label for="np-title">Название</label><input id="np-title" maxlength="120" placeholder="Новый год 2027" required>
+        <button class="btn" type="submit">Создать</button></form>
+      ${S.polls.map(p => `<button class="pollbtn" data-act="open" data-id="${p.id}"><b>${esc(p.title)}</b><br><span class="pill">${STATUS[p.status]}</span></button>`).join('') || '<p class="mute">Пока нет ни одного голосования.</p>'}`;
+    return;
+  }
+  const p = S.poll;
+  v.innerHTML = `
+    <button class="link" data-act="back">← Все голосования</button>
+    <h1 style="margin:10px 0 20px">${esc(p.title)}</h1>
+
+    <div class="sec"><h2>Статус</h2>
+      <p class="small" style="margin-bottom:10px">Сейчас: <span class="pill">${STATUS[p.status]}</span></p>
+      <div class="row">
+        <button class="btn sm ${p.status==='draft'?'on':'ghost'}" data-act="status" data-v="draft">Черновик</button>
+        <button class="btn sm ${p.status==='open'?'on':'ghost'}" data-act="status" data-v="open">Открыть голосование</button>
+        <button class="btn sm ${p.status==='closed'||p.status==='revealed'?'on':'ghost'}" data-act="status" data-v="closed">Закрыть голосование</button>
+      </div>
+      <p class="small" style="margin-top:10px">Черновик гости не видят. После закрытия голосовать уже нельзя. Итоги объявляются в разделе «Живая картина».</p>
+    </div>
+
+    <form id="settings" class="sec"><h2>Настройки</h2>
+      <label for="s-title">Название</label><input id="s-title" value="${esc(p.title)}" maxlength="120" required>
+      <label for="s-desc">Описание</label><textarea id="s-desc">${esc(p.description || '')}</textarea>
+      <label for="s-date">Дата праздника</label><input id="s-date" type="date" value="${esc(p.event_date || '')}">
+      <label for="s-priv">Приватность голосов</label>
+      <select id="s-priv">${Object.entries(PRIV).map(([k,t]) => `<option value="${k}" ${p.privacy===k?'selected':''}>${esc(t)}</option>`).join('')}</select>
+      <p class="small" style="margin-top:6px">Меняется только для новых голосов. Уже отданные остаются как были. Менять режим после начала голосования не стоит.</p>
+      <label><input type="checkbox" id="s-allow" ${p.require_allowlist?'checked':''}>Голосовать могут только номера из белого списка</label>
+      <button class="btn" type="submit">Сохранить</button>
+    </form>
+
+    <div class="sec"><h2>Номинации</h2>
+      ${S.noms.map(n => `<div class="item"><span><b>${esc(n.title)}</b>${n.description ? `<br><span class="small">${esc(n.description)}</span>` : ''}</span>
+        <button class="btn sm danger" data-act="delnom" data-id="${n.id}">Удалить</button></div>`).join('') || '<p class="small">Номинаций пока нет.</p>'}
+      <form id="addnom"><label for="n-title">Новая номинация</label><input id="n-title" maxlength="120" placeholder="Самый красивый костюм" required>
+        <label for="n-desc">Пояснение (необязательно)</label><input id="n-desc" maxlength="200">
+        <button class="btn" type="submit">Добавить</button></form>
+    </div>
+
+    <div class="sec"><h2>Участники</h2>
+      ${S.cands.map(c => { const pr = S.profs.find(x => x.id === c.profile_id);
+        return `<div class="item"><span><span class="num">${c.number}</span><b>${esc(c.name)}</b>${c.costume_title ? ` — ${esc(c.costume_title)}` : ''}${pr ? `<br><span class="small">привязан к гостю: ${esc(pr.display_name)}</span>` : ''}</span>
+        <button class="btn sm danger" data-act="delcand" data-id="${c.id}">Удалить</button></div>`; }).join('') || '<p class="small">Участников пока нет.</p>'}
+      <form id="addcand"><label for="c-name">Имя участника</label><input id="c-name" maxlength="80" required>
+        <label for="c-costume">Название костюма</label><input id="c-costume" maxlength="120">
+        <label for="c-photo">Ссылка на фото (https://…, необязательно)</label><input id="c-photo" type="url" placeholder="https://">
+        <label for="c-prof">Привязать к зарегистрированному гостю</label>
+        <select id="c-prof"><option value="">— не привязывать —</option>${S.profs.map(x => `<option value="${x.id}">${esc(x.display_name)} (${esc(x.phone)})</option>`).join('')}</select>
+        <p class="small" style="margin-top:6px">Привязанный гость не сможет проголосовать за себя.</p>
+        <button class="btn" type="submit">Добавить</button></form>
+    </div>
+
+    <form id="allow" class="sec"><h2>Белый список номеров</h2>
+      <p class="small">Сейчас в списке: <b>${S.allow}</b>${p.require_allowlist ? '' : '. Сейчас он не используется: включите галочку в настройках.'}</p>
+      <label for="a-list">Вставьте номера (каждый с новой строки или через запятую)</label>
+      <textarea id="a-list" placeholder="+7 701 123 45 67&#10;8 705 111 22 33"></textarea>
+      <button class="btn" type="submit">Добавить в список</button>
+    </form>
+
+    <div class="sec"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Живая картина</h2>
+      <button class="btn sm ghost" data-act="refresh">Обновить</button></div>
+      <p class="small" style="margin:8px 0 14px">Обновляется каждые 10 секунд. Это видите только вы.</p>
+      <div id="live"><p class="small">Загрузка…</p></div></div>`;
+  renderLive();
+}
+
+function renderLive(){
+  const el = $('#live'); if (!el) return;
+  if (!S.noms.length) { el.innerHTML = '<p class="small">Добавьте номинации и участников.</p>'; return; }
+  el.innerHTML = S.noms.map(n => {
+    const res = S.results[n.id] || [], max = Math.max(1, ...res.map(r => r.votes)), shown = S.revealed.has(n.id);
+    const b = S.ballots[n.id];
+    return `<div style="margin-bottom:26px"><h3>${esc(n.title)} ${shown ? '<span class="pill">итоги объявлены</span>' : ''}</h3>
+      <p class="small" style="margin-bottom:10px">Проголосовало: <b>${S.counts[n.id] || 0}</b></p>
+      ${res.map((r,i) => `<div class="res ${i===0 && r.votes>0 ? 'lead':''}"><i style="width:${r.votes/max*100}%"></i><span>${esc(r.candidate_name)}</span><b>${r.votes}</b></div>`).join('')}
+      <div class="row" style="margin-top:8px">
+        <button class="btn sm ghost" data-act="ballots" data-id="${n.id}">${S.showB.has(n.id) ? 'Скрыть «кто за кого»' : 'Кто за кого'}</button>
+        ${shown ? `<button class="btn sm danger" data-act="hide" data-id="${n.id}">Скрыть итоги</button>`
+                : `<button class="btn sm" data-act="reveal" data-id="${n.id}">Объявить итоги</button>`}
+      </div>
+      ${S.showB.has(n.id) ? `<div style="margin-top:10px">${S.poll.privacy === 'anonymous'
+        ? '<p class="small">Режим анонимный: связь голосов с людьми не хранится, видеть тут нечего.</p>'
+        : (b && b.length ? b.map(x => `<div class="item small"><span>${esc(x.voter_name || 'аноним')}</span><span>→ ${esc(x.candidate_name)}</span></div>`).join('') : '<p class="small">Голосов пока нет.</p>')}</div>` : ''}
+    </div>`;
+  }).join('');
+}
+
+/* ---------- действия ---------- */
+document.addEventListener('click', async ev => {
+  const t = ev.target.closest('[data-act]'); if (!t) return;
+  const id = t.dataset.id;
+  switch (t.dataset.act) {
+    case 'logout': return sb.auth.signOut();
+    case 'back': return loadPolls();
+    case 'open': return loadPoll(id);
+    case 'refresh': return loadLive();
+    case 'status': {
+      if (t.dataset.v === 'open' && (!S.noms.length || !S.cands.length)) return toast('Сначала добавьте номинации и участников.', true);
+      if (await run(sb.from('polls').update({ status: t.dataset.v }).eq('id', S.poll.id), 'Статус обновлён')) return loadPoll(S.poll.id);
+      return;
+    }
+    case 'delnom': if (confirm('Удалить номинацию вместе со всеми её голосами?') && await run(sb.from('nominations').delete().eq('id', id))) return loadPoll(S.poll.id); return;
+    case 'delcand': if (confirm('Удалить участника вместе со всеми голосами за него?') && await run(sb.from('candidates').delete().eq('id', id))) return loadPoll(S.poll.id); return;
+    case 'ballots': S.showB.has(id) ? S.showB.delete(id) : S.showB.add(id); return loadLive();
+    case 'reveal': {
+      if (S.poll.status === 'open' && !confirm('Голосование ещё идёт. Объявить итоги этой номинации всё равно?')) return;
+      if (await run(sb.rpc('reveal_nomination', { p_nomination: id }), 'Итоги объявлены')) return loadPoll(S.poll.id);
+      return;
+    }
+    case 'hide': if (await run(sb.rpc('hide_nomination', { p_nomination: id }), 'Итоги скрыты')) return loadLive(); return;
+  }
+});
+
+document.addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const f = ev.target.id, v = s => $(s).value.trim();
+  if (f === 'newpoll') {
+    const d = await run(sb.from('polls').insert({ title: v('#np-title'), status:'draft', privacy:'organizer', created_by: S.uid }).select().single());
+    if (d) return loadPoll(d.id);
+  }
+  if (f === 'settings') {
+    if (await run(sb.from('polls').update({ title: v('#s-title'), description: v('#s-desc') || null, event_date: $('#s-date').value || null,
+        privacy: $('#s-priv').value, require_allowlist: $('#s-allow').checked }).eq('id', S.poll.id), 'Сохранено')) return loadPoll(S.poll.id);
+  }
+  if (f === 'addnom') {
+    if (await run(sb.from('nominations').insert({ poll_id: S.poll.id, title: v('#n-title'), description: v('#n-desc') || null, sort_order: S.noms.length + 1 }), 'Номинация добавлена')) return loadPoll(S.poll.id);
+  }
+  if (f === 'addcand') {
+    const photo = v('#c-photo');
+    if (photo && !/^https:\/\//.test(photo)) return toast('Ссылка на фото должна начинаться с https://', true);
+    if (await run(sb.from('candidates').insert({ poll_id: S.poll.id, name: v('#c-name'), costume_title: v('#c-costume') || null,
+        photo_url: photo || null, profile_id: $('#c-prof').value || null }), 'Участник добавлен')) return loadPoll(S.poll.id);
+  }
+  if (f === 'allow') {
+    const phones = $('#a-list').value.split(/[\n,;]+/).map(normPhone).filter(x => /^\d{11,15}$/.test(x));
+    if (!phones.length) return toast('Не нашёл ни одного корректного номера.', true);
+    const n = await run(sb.rpc('add_to_allowlist', { p_poll: S.poll.id, p_phones: phones }));
+    if (n !== null) { toast('Добавлено новых номеров: ' + (n === true ? 0 : n)); return loadPoll(S.poll.id); }
+  }
+});
+
+sb.auth.getSession().then(({ data }) => { if (!data.session) show('auth'); });
+</script>
+</body>
+</html>
