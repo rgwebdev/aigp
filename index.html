@@ -87,12 +87,12 @@ input::placeholder{color:#7d6fa0}
 </style>
 </head>
 <body>
-<div class="ver">Page_v.1.005.000</div>
+<div class="ver">Page_v.1.006.000</div>
 <div class="wrap">
 
   <!-- ВХОД / РЕГИСТРАЦИЯ -->
   <section id="auth" class="auth hide">
-    <h1>Выбираем лучшие костюмы</h1>
+    <h1>Голосование</h1>
     <p class="lead">Войдите по номеру телефона и отдайте свой голос.</p>
     <div class="tabs" role="tablist">
       <button id="tab-login" role="tab" aria-selected="true">Вход</button>
@@ -319,7 +319,7 @@ function nomHTML(n, order){
           ${c.costume_title ? `<span class="cand-costume">${esc(c.costume_title)}</span>` : ''}
           <button class="vote" data-nom="${n.id}" data-cand="${c.id}">Голосовать</button>
         </div>
-        ${c.photo_url && /^https:\/\//.test(c.photo_url) ? `<img src="${esc(c.photo_url)}" alt="Костюм: ${esc(c.name)}" loading="lazy">` : ''}
+        ${c.photo_url && /^https:\/\//.test(c.photo_url) ? `<img src="${esc(c.photo_url)}" alt="Фото: ${esc(c.name)}" loading="lazy">` : ''}
       </div>`).join('')}</div>`;
   } else {
     body = '<p class="note">Голосование завершено. Итоги покажем на церемонии.</p>';
@@ -337,7 +337,7 @@ $('#view').addEventListener('click', ev => {
     const nom = state.noms.find(n => n.id === t.dataset.nom), c = state.cands.find(c => c.id === t.dataset.cand);
     pending = { nom, c };
     $('#m-title').textContent = nom.title;
-    $('#m-text').textContent = `Отдать голос за участника №${c.number} — ${c.name}? Изменить его потом нельзя.`;
+    $('#m-text').textContent = `Отдать голос за вариант №${c.number} — ${c.name}? Изменить его потом нельзя.`;
     $('#m-err').textContent = '';
     $('#modal').classList.remove('hide');
     $('#m-ok').focus();

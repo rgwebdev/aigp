@@ -52,7 +52,7 @@ input[type=checkbox]{width:auto;margin-right:8px}
 </style>
 </head>
 <body>
-<div class="ver">Admin_v.1.002.000</div>
+<div class="ver">Admin_v.1.003.000</div>
 <div class="wrap">
 
   <section id="auth" class="hide">
@@ -84,6 +84,7 @@ input[type=checkbox]{width:auto;margin-right:8px}
 <div class="toast hide" id="toast" role="status"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
 // ===== Скопируйте сюда те же две строки, что в index.html =====
 const SUPABASE_URL = 'https://dbjhzckxldeylzyecnoj.supabase.co';
@@ -101,6 +102,33 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 function normPhone(raw){ let d = String(raw).replace(/\D/g,''); if (/^8\d{10}$/.test(d)) d = '7'+d.slice(1); if (/^\d{10}$/.test(d)) d = '7'+d; return d; }
 function toast(m, bad){ const t = $('#toast'); t.textContent = m; t.className = 'toast' + (bad ? ' bad' : ''); clearTimeout(toast.t); toast.t = setTimeout(() => t.className = 'toast hide', 3500); }
 async function run(p, ok){ const { data, error } = await p; if (error){ toast(error.message || 'Ошибка', true); return null; } if (ok) toast(ok); return data === null ? true : data; }
+// Достаёт телефоны из любого текста: строки, CSV, TSV, скопированное из таблицы
+function extractPhones(text){
+  const out = new Set(); let skipped = 0;
+  for (const line of String(text).split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    let found = false;
+    for (const cell of line.split(/[,;\t]/)) { const p = normPhone(cell); if (/^\d{11,15}$/.test(p)) { out.add(p); found = true; } }
+    if (!found) skipped++;
+  }
+  return { phones: [...out], skipped };
+}
+document.addEventListener('change', async ev => {
+  if (ev.target.id !== 'a-file') return;
+  const file = ev.target.files[0]; if (!file) return;
+  let text = '';
+  try {
+    if (/\.xlsx?$/i.test(file.name)) {
+      if (typeof XLSX === 'undefined') return toast('Не загрузился модуль Excel. Сохраните файл как CSV.', true);
+      const wb = XLSX.read(await file.arrayBuffer(), { type:'array' });
+      text = wb.SheetNames.map(n => XLSX.utils.sheet_to_csv(wb.Sheets[n])).join('\n');
+    } else text = await file.text();
+  } catch { return toast('Не удалось прочитать файл.', true); }
+  const { phones, skipped } = extractPhones(text);
+  $('#a-list').value = phones.join('\n');
+  $('#a-info').textContent = `Найдено номеров: ${phones.length}. Строк без номера пропущено: ${skipped}. Проверьте список и нажмите «Добавить в список».`;
+  ev.target.value = '';
+});
 const show = id => ['auth','denied','app'].forEach(x => $('#'+x).classList.toggle('hide', x !== id));
 
 /* ---------- вход ---------- */
@@ -198,28 +226,32 @@ function render(){
     <div class="sec"><h2>Номинации</h2>
       ${S.noms.map(n => `<div class="item"><span><b>${esc(n.title)}</b>${n.description ? `<br><span class="small">${esc(n.description)}</span>` : ''}</span>
         <button class="btn sm danger" data-act="delnom" data-id="${n.id}">Удалить</button></div>`).join('') || '<p class="small">Номинаций пока нет.</p>'}
-      <form id="addnom"><label for="n-title">Новая номинация</label><input id="n-title" maxlength="120" placeholder="Самый красивый костюм" required>
+      <form id="addnom"><label for="n-title">Новая номинация</label><input id="n-title" maxlength="120" placeholder="Например: Самый вкусный ужин" required>
         <label for="n-desc">Пояснение (необязательно)</label><input id="n-desc" maxlength="200">
         <button class="btn" type="submit">Добавить</button></form>
     </div>
 
-    <div class="sec"><h2>Участники</h2>
+    <div class="sec"><h2>Варианты для голосования</h2>
       ${S.cands.map(c => { const pr = S.profs.find(x => x.id === c.profile_id);
-        return `<div class="item"><span><span class="num">${c.number}</span><b>${esc(c.name)}</b>${c.costume_title ? ` — ${esc(c.costume_title)}` : ''}${pr ? `<br><span class="small">привязан к гостю: ${esc(pr.display_name)}</span>` : ''}</span>
-        <button class="btn sm danger" data-act="delcand" data-id="${c.id}">Удалить</button></div>`; }).join('') || '<p class="small">Участников пока нет.</p>'}
-      <form id="addcand"><label for="c-name">Имя участника</label><input id="c-name" maxlength="80" required>
-        <label for="c-costume">Название костюма</label><input id="c-costume" maxlength="120">
+        return `<div class="item"><span><span class="num">${c.number}</span><b>${esc(c.name)}</b>${c.costume_title ? ` — ${esc(c.costume_title)}` : ''}${pr ? `<br><span class="small">автор: ${esc(pr.display_name)}</span>` : ''}</span>
+        <button class="btn sm danger" data-act="delcand" data-id="${c.id}">Удалить</button></div>`; }).join('') || '<p class="small">Вариантов пока нет.</p>'}
+      <form id="addcand"><label for="c-name">Название или имя</label><input id="c-name" maxlength="80" required>
+        <label for="c-costume">Описание: с чем выходит на голосование (необязательно)</label><input id="c-costume" maxlength="120">
         <label for="c-photo">Ссылка на фото (https://…, необязательно)</label><input id="c-photo" type="url" placeholder="https://">
-        <label for="c-prof">Привязать к зарегистрированному гостю</label>
+        <label for="c-prof">Автор или владелец, если это гость</label>
         <select id="c-prof"><option value="">— не привязывать —</option>${S.profs.map(x => `<option value="${x.id}">${esc(x.display_name)} (${esc(x.phone)})</option>`).join('')}</select>
-        <p class="small" style="margin-top:6px">Привязанный гость не сможет проголосовать за себя.</p>
+        <p class="small" style="margin-top:6px">Если вариант принадлежит гостю, привяжите его: за свой вариант он голосовать не сможет.</p>
         <button class="btn" type="submit">Добавить</button></form>
     </div>
 
     <form id="allow" class="sec"><h2>Белый список номеров</h2>
       <p class="small">Сейчас в списке: <b>${S.allow}</b>${p.require_allowlist ? '' : '. Сейчас он не используется: включите галочку в настройках.'}</p>
-      <label for="a-list">Вставьте номера (каждый с новой строки или через запятую)</label>
+      <label for="a-file">Загрузить файл: Excel (.xlsx) или CSV из Google Таблиц</label>
+      <input id="a-file" type="file" accept=".csv,.tsv,.txt,.xlsx,.xls">
+      <p class="small" style="margin-top:6px">Номер можно брать из любого столбца, остальное игнорируется. Номера также можно вставить ниже, в том числе скопировав их прямо из таблицы.</p>
+      <label for="a-list">Номера</label>
       <textarea id="a-list" placeholder="+7 701 123 45 67&#10;8 705 111 22 33"></textarea>
+      <p class="small" id="a-info" style="margin-top:6px"></p>
       <button class="btn" type="submit">Добавить в список</button>
     </form>
 
@@ -232,7 +264,7 @@ function render(){
 
 function renderLive(){
   const el = $('#live'); if (!el) return;
-  if (!S.noms.length) { el.innerHTML = '<p class="small">Добавьте номинации и участников.</p>'; return; }
+  if (!S.noms.length) { el.innerHTML = '<p class="small">Добавьте номинации и варианты.</p>'; return; }
   el.innerHTML = S.noms.map(n => {
     const res = S.results[n.id] || [], max = Math.max(1, ...res.map(r => r.votes)), shown = S.revealed.has(n.id);
     const b = S.ballots[n.id];
@@ -261,12 +293,12 @@ document.addEventListener('click', async ev => {
     case 'open': return loadPoll(id);
     case 'refresh': return loadLive();
     case 'status': {
-      if (t.dataset.v === 'open' && (!S.noms.length || !S.cands.length)) return toast('Сначала добавьте номинации и участников.', true);
+      if (t.dataset.v === 'open' && (!S.noms.length || !S.cands.length)) return toast('Сначала добавьте номинации и варианты.', true);
       if (await run(sb.from('polls').update({ status: t.dataset.v }).eq('id', S.poll.id), 'Статус обновлён')) return loadPoll(S.poll.id);
       return;
     }
     case 'delnom': if (confirm('Удалить номинацию вместе со всеми её голосами?') && await run(sb.from('nominations').delete().eq('id', id))) return loadPoll(S.poll.id); return;
-    case 'delcand': if (confirm('Удалить участника вместе со всеми голосами за него?') && await run(sb.from('candidates').delete().eq('id', id))) return loadPoll(S.poll.id); return;
+    case 'delcand': if (confirm('Удалить вариант вместе со всеми голосами за него?') && await run(sb.from('candidates').delete().eq('id', id))) return loadPoll(S.poll.id); return;
     case 'ballots': S.showB.has(id) ? S.showB.delete(id) : S.showB.add(id); return loadLive();
     case 'reveal': {
       if (S.poll.status === 'open' && !confirm('Голосование ещё идёт. Объявить итоги этой номинации всё равно?')) return;
@@ -295,10 +327,10 @@ document.addEventListener('submit', async ev => {
     const photo = v('#c-photo');
     if (photo && !/^https:\/\//.test(photo)) return toast('Ссылка на фото должна начинаться с https://', true);
     if (await run(sb.from('candidates').insert({ poll_id: S.poll.id, name: v('#c-name'), costume_title: v('#c-costume') || null,
-        photo_url: photo || null, profile_id: $('#c-prof').value || null }), 'Участник добавлен')) return loadPoll(S.poll.id);
+        photo_url: photo || null, profile_id: $('#c-prof').value || null }), 'Вариант добавлен')) return loadPoll(S.poll.id);
   }
   if (f === 'allow') {
-    const phones = $('#a-list').value.split(/[\n,;]+/).map(normPhone).filter(x => /^\d{11,15}$/.test(x));
+    const { phones } = extractPhones($('#a-list').value);
     if (!phones.length) return toast('Не нашёл ни одного корректного номера.', true);
     const n = await run(sb.rpc('add_to_allowlist', { p_poll: S.poll.id, p_phones: phones }));
     if (n !== null) { toast('Добавлено новых номеров: ' + (n === true ? 0 : n)); return loadPoll(S.poll.id); }
