@@ -28,6 +28,8 @@ button,input{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--gold);outline-offset:3px}
 .hide{display:none!important}
 
+.ver{position:fixed;top:calc(env(safe-area-inset-top) + 6px);left:10px;font-size:12px;color:var(--mute);opacity:.8;z-index:5;pointer-events:none}
+
 /* header */
 .top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:28px}
 .top .who{font-weight:600}
@@ -85,6 +87,7 @@ input::placeholder{color:#7d6fa0}
 </style>
 </head>
 <body>
+<div class="ver">Page_v.1.003.000</div>
 <div class="wrap">
 
   <!-- ВХОД / РЕГИСТРАЦИЯ -->
@@ -133,8 +136,8 @@ input::placeholder{color:#7d6fa0}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 // ===== НАСТРОЙКИ: вставьте данные вашего проекта Supabase (Project Settings -> API) =====
-const SUPABASE_URL = 'https://XXXXXXXX.supabase.co';
-const SUPABASE_ANON_KEY = 'ВСТАВЬТЕ_PUBLIC_ANON_KEY';
+const SUPABASE_URL = 'https://dbjhzckxldeylzyecnoj.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_w9pOwvbbrqBHAO_YquVNSA__tmKi929';
 // =========================================================================================
 
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
@@ -186,6 +189,8 @@ $('#form').addEventListener('submit', async ev => {
   ev.preventDefault();
   const err = $('#auth-err'), btn = $('#submit');
   err.textContent = '';
+  if (!/^[\x20-\x7E]+$/.test(SUPABASE_ANON_KEY) || SUPABASE_URL.includes('XXXX'))
+    return err.textContent = 'В index.html не вставлены адрес проекта или ключ Supabase.';
   const phone = normPhone($('#phone').value), pin = $('#pin').value, name = $('#name').value.trim();
   if (!/^\d{11,15}$/.test(phone)) return err.textContent = 'Проверьте номер телефона.';
   if (mode === 'reg') {
