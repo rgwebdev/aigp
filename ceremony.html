@@ -77,7 +77,7 @@ async function start(id){
   q = wanted ? q.eq('id', wanted) : q.order('created_at', { ascending:false }).limit(1);
   const { data } = await q;
   poll = data && data[0];
-  $('#title').textContent = poll ? poll.title : 'Голосование не найдено';
+  $('#title').textContent = poll ? poll.title : 'Конкурс не найден';
   show('idle');
   if (!poll) return;
   channel = sb.channel('ceremony-screen')

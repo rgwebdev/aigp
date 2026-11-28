@@ -87,7 +87,7 @@ input::placeholder{color:#7d6fa0}
 </style>
 </head>
 <body>
-<div class="ver">Page_v.1.007.000</div>
+<div class="ver">Page_v.1.008.000</div>
 <div class="wrap">
 
   <!-- ВХОД / РЕГИСТРАЦИЯ -->
@@ -151,7 +151,7 @@ const ERR = {
   already_voted:'Вы уже проголосовали в этой номинации.',
   voting_closed:'Голосование сейчас закрыто.',
   self_vote_forbidden:'За себя голосовать нельзя.',
-  not_allowed:'Вас нет в списке участников голосования.',
+  not_allowed:'Вас нет в списке участников конкурса.',
   candidate_not_found:'Участник не найден. Обновите страницу.',
   not_authenticated:'Сессия закончилась. Войдите снова.'
 };
@@ -301,16 +301,16 @@ function render(){
   const v = $('#view');
   if (!state.poll) {
     v.innerHTML = state.polls.length
-      ? `<h1>Голосования</h1><div class="cands" style="margin-top:20px">${state.polls.map(p =>
+      ? `<h1>Конкурсы</h1><div class="cands" style="margin-top:20px">${state.polls.map(p =>
           `<button class="cand" style="text-align:left;cursor:pointer;grid-template-columns:1fr" data-poll="${p.id}">
              <span class="cand-body"><span class="cand-name">${esc(p.title)}</span><span class="cand-costume">${STATUS[p.status]}</span></span></button>`).join('')}</div>`
-      : `<h1>Пока ничего нет</h1><p class="mute" style="margin-top:10px">Голосование ещё не открыто. Загляните позже.</p>`;
+      : `<h1>Пока ничего нет</h1><p class="mute" style="margin-top:10px">Конкурс ещё не открыт. Загляните позже.</p>`;
     return;
   }
   const p = state.poll;
   const order = [...state.cands].sort((a,b) => hash(state.uid + a.id) - hash(state.uid + b.id));
   v.innerHTML = `
-    ${state.polls.length > 1 ? '<button class="link" data-back>← Все голосования</button>' : ''}
+    ${state.polls.length > 1 ? '<button class="link" data-back>← Все конкурсы</button>' : ''}
     <div class="poll-head">
       <span class="status">${STATUS[p.status] || ''}</span>
       <h1>${esc(p.title)}</h1>

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Админка голосования</title>
+<title>Админка конкурсов</title>
 <meta name="theme-color" content="#2a0a14">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -54,7 +54,7 @@ input[type=checkbox]{width:auto;margin-right:8px}
 </style>
 </head>
 <body>
-<div class="ver">Admin_v.1.008.000</div>
+<div class="ver">Admin_v.1.009.000</div>
 <div class="wrap">
 
   <section id="auth" class="hide">
@@ -77,7 +77,7 @@ input[type=checkbox]{width:auto;margin-right:8px}
 
   <section id="app" class="hide">
     <div class="top">
-      <a class="link" href="./">← К голосованию</a>
+      <a class="link" href="./">← На сайт</a>
       <button class="link" data-act="logout">Выйти</button>
     </div>
     <div id="view"></div>
@@ -192,16 +192,16 @@ async function loadLive(){
 function render(){
   const v = $('#view');
   if (!S.poll) {
-    v.innerHTML = `<div class="top" style="margin-top:-8px"><h1>Голосования</h1></div>
-      <form id="newpoll" class="sec"><h3>Новое голосование</h3>
+    v.innerHTML = `<div class="top" style="margin-top:-8px"><h1>Конкурсы</h1></div>
+      <form id="newpoll" class="sec"><h3>Новый конкурс</h3>
         <label for="np-title">Название</label><input id="np-title" maxlength="120" placeholder="Новый год 2027" required>
         <button class="btn" type="submit">Создать</button></form>
-      ${S.polls.map(p => `<button class="pollbtn" data-act="open" data-id="${p.id}"><b>${esc(p.title)}</b><br><span class="pill">${STATUS[p.status]}</span></button>`).join('') || '<p class="mute">Пока нет ни одного голосования.</p>'}${simHTML()}`;
+      ${S.polls.map(p => `<button class="pollbtn" data-act="open" data-id="${p.id}"><b>${esc(p.title)}</b><br><span class="pill">${STATUS[p.status]}</span></button>`).join('') || '<p class="mute">Пока нет ни одного конкурса.</p>'}${simHTML()}`;
     return;
   }
   const p = S.poll;
   v.innerHTML = `
-    <button class="link" data-act="back">← Все голосования</button>
+    <button class="link" data-act="back">← Все конкурсы</button>
     <h1 style="margin:10px 0 20px">${esc(p.title)}</h1>
 
     <div class="sec"><h2>Статус</h2>
@@ -233,12 +233,12 @@ function render(){
         <button class="btn" type="submit">Добавить</button></form>
     </div>
 
-    <div class="sec"><h2>Варианты для голосования</h2>
+    <div class="sec"><h2>Варианты конкурса</h2>
       ${S.cands.map(c => { const pr = S.profs.find(x => x.id === c.profile_id);
         return `<div class="item"><span><span class="num">${c.number}</span><b>${esc(c.name)}</b>${c.costume_title ? ` — ${esc(c.costume_title)}` : ''}${pr ? `<br><span class="small">автор: ${esc(pr.display_name)}</span>` : ''}</span>
         <button class="btn sm danger" data-act="delcand" data-id="${c.id}">Удалить</button></div>`; }).join('') || '<p class="small">Вариантов пока нет.</p>'}
       <form id="addcand"><label for="c-name">Название или имя</label><input id="c-name" maxlength="80" required>
-        <label for="c-costume">Описание: с чем выходит на голосование (необязательно)</label><input id="c-costume" maxlength="120">
+        <label for="c-costume">Описание: с чем выходит на конкурс (необязательно)</label><input id="c-costume" maxlength="120">
         <label for="c-photo">Ссылка на фото (https://…, необязательно)</label><input id="c-photo" type="url" placeholder="https://">
         <label for="c-prof">Автор или владелец, если это гость</label>
         <select id="c-prof"><option value="">— не привязывать —</option>${S.profs.map(x => `<option value="${x.id}">${esc(x.display_name)} (${esc(x.phone)})</option>`).join('')}</select>
@@ -264,8 +264,8 @@ function render(){
       <div id="live"><p class="small">Загрузка…</p></div></div>
 
     <div class="sec" style="border-color:rgba(255,106,92,.45)"><h2>Опасная зона</h2>
-      <p class="small">Удаление стирает голосование целиком: номинации, варианты, все голоса, итоги и белый список. Отменить это нельзя. Если голосование прошло и вы хотите сохранить историю, лучше просто оставьте его закрытым.</p>
-      <button class="btn danger" data-act="delpoll">Удалить голосование</button></div>`;
+      <p class="small">Удаление стирает конкурс целиком: номинации, варианты, все голоса, итоги и белый список. Отменить это нельзя. Если конкурс прошёл и вы хотите сохранить историю, лучше просто оставьте его закрытым.</p>
+      <button class="btn danger" data-act="delpoll">Удалить конкурс</button></div>`;
   renderLive();
 }
 
@@ -308,7 +308,7 @@ function simHTML(){
     <p class="small">Тестовые аккаунты для проверки голосования и церемонии. Занято записей: <b>${used}</b> из 50, свободно: <b>${left}</b>. Все тестовые данные удаляются кнопкой в конце блока.</p>
     <form id="newsim">
       <label for="sim-title">Название имитации</label><input id="sim-title" maxlength="80" placeholder="Репетиция 1" required>
-      <label for="sim-poll">Голосование</label><select id="sim-poll">${opts || '<option value="">Нет голосований</option>'}</select>
+      <label for="sim-poll">Конкурс</label><select id="sim-poll">${opts || '<option value="">Нет конкурсов</option>'}</select>
       <label for="sim-n">Сколько участников создать (от 1 до ${left})</label>
       <input id="sim-n" type="number" min="1" max="${Math.max(left,1)}" value="${Math.min(10, Math.max(left,1))}" required>
       <button class="btn" type="submit" id="sim-go" ${left < 1 ? 'disabled' : ''}>Создать имитацию</button>
@@ -323,12 +323,12 @@ function simCard(sm){
   const noms = S.simNoms.filter(n => n.poll_id === sm.poll_id);
   return `<div class="sec" style="margin-top:16px;background:rgba(255,255,255,.02)">
     <h3>${esc(sm.title)} <span class="pill">TEST</span></h3>
-    <p class="small">Голосование: ${esc(poll ? poll.title : '—')}. Участников: ${people.length}. Войти можно по телефону и паролю из таблицы.</p>
+    <p class="small">Конкурс: ${esc(poll ? poll.title : '—')}. Участников: ${people.length}. Войти можно по телефону и паролю из таблицы.</p>
     <div style="overflow-x:auto;margin-top:8px"><table class="tbl"><tr><th>№</th><th>Имя</th><th>Телефон</th><th>Пароль</th></tr>
       ${people.map(x => `<tr><td>${pad2(x.seq)}</td><td>${esc(x.display_name)}${x.profile_id ? '' : ' ⚠'}</td><td>${esc(x.phone)}</td><td>${pad2(x.seq)}7755</td></tr>`).join('')}</table></div>
     <h3 style="margin-top:18px">Имитация голосования</h3>
     <p class="small">Укажите № победителя (из таблицы) в каждой номинации, либо оставьте пустым: тогда голоса распределятся случайно. Участники голосуют друг за друга, за себя никто не голосует. Повторный запуск заменяет прежние голоса.</p>
-    ${noms.map(n => `<label>${esc(n.title)}</label><input type="number" min="1" max="50" placeholder="№ победителя (необязательно)" data-w="${sm.id}" data-nom="${n.id}">`).join('') || '<p class="small">В голосовании пока нет номинаций.</p>'}
+    ${noms.map(n => `<label>${esc(n.title)}</label><input type="number" min="1" max="50" placeholder="№ победителя (необязательно)" data-w="${sm.id}" data-nom="${n.id}">`).join('') || '<p class="small">В конкурсе пока нет номинаций.</p>'}
     <div class="row"><button class="btn" data-act="simvote" data-id="${sm.id}" ${noms.length ? '' : 'disabled'}>Сымитировать голосование</button>
     <button class="btn danger" data-act="simdel" data-id="${sm.id}">Удалить имитацию</button></div></div>`;
 }
@@ -361,13 +361,13 @@ document.addEventListener('click', async ev => {
       return;
     }
     case 'delpoll': {
-      const typed = prompt(`Удалить голосование «${S.poll.title}» вместе со всеми номинациями, вариантами и голосами? Это нельзя отменить.\n\nДля подтверждения введите его название:`);
+      const typed = prompt(`Удалить конкурс «${S.poll.title}» вместе со всеми номинациями, вариантами и голосами? Это нельзя отменить.\n\nДля подтверждения введите его название:`);
       if (typed === null) return;
       if (typed.trim() !== S.poll.title.trim()) return toast('Название не совпало, удаление отменено.', true);
-      // сначала чистим тестовые аккаунты имитаций этого голосования, чтобы они не остались в базе
+      // сначала чистим тестовые аккаунты имитаций этого конкурса, чтобы они не остались в базе
       const sims = await run(sb.from('simulations').select('id').eq('poll_id', S.poll.id));
       for (const sm of (Array.isArray(sims) ? sims : [])) { if (await run(sb.rpc('sim_delete', { p_sim: sm.id })) === null) return; }
-      if (await run(sb.from('polls').delete().eq('id', S.poll.id), 'Голосование удалено')) return loadPolls();
+      if (await run(sb.from('polls').delete().eq('id', S.poll.id), 'Конкурс удалён')) return loadPolls();
       return;
     }
     case 'simvote': {
@@ -393,7 +393,7 @@ document.addEventListener('submit', async ev => {
   const f = ev.target.id, v = s => $(s).value.trim();
   if (f === 'newsim') {
     const pollId = $('#sim-poll').value, n = Number($('#sim-n').value), btn = $('#sim-go'), info = $('#sim-info');
-    if (!pollId) return toast('Сначала создайте голосование.', true);
+    if (!pollId) return toast('Сначала создайте конкурс.', true);
     btn.disabled = true; info.textContent = 'Резервирую имена и номера…';
     const prep = await run(sb.rpc('sim_prepare', { p_title: v('#sim-title'), p_poll: pollId, p_count: n }));
     if (!prep || prep === true) { btn.disabled = false; info.textContent = ''; return; }

@@ -80,7 +80,7 @@
     const body = document.createElement('div'); body.className = 'cer-in'; el.appendChild(body);
 
     // 1. заставка
-    body.innerHTML = `<div class="cer-k">Итоги голосования</div><h1>${esc(o.title)}</h1><div class="cer-dots"><i></i><i></i><i></i></div>`;
+    body.innerHTML = `<div class="cer-k">Итоги номинации</div><h1>${esc(o.title)}</h1><div class="cer-dots"><i></i><i></i><i></i></div>`;
     await sleep(reduce ? 700 : 3600); if (!alive()) return;
 
     // 2. накрутка счётчиков (чем больше голосов, тем дольше считает: лидер заканчивает последним)
