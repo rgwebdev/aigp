@@ -4,14 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Админка голосования</title>
+<meta name="theme-color" content="#2a0a14">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&family=Manrope:wght@400;600;700&display=swap&subset=cyrillic" rel="stylesheet">
 <style>
-:root{--night:#1c0f2e;--plum:#2d1650;--line:rgba(246,211,138,.22);--gold:#f6d38a;--coral:#ff6a5c;--ivory:#fff8ec;--mute:#b9a9d6;--ok:#7fe3b1;
+:root{--night:#2a0a14;--plum:#6b1a33;--line:rgba(246,211,138,.22);--gold:#f6d38a;--coral:#ff6a5c;--ivory:#fff8ec;--mute:#d9aebd;--ok:#7fe3b1;
   --display:"Unbounded","Arial Black",system-ui,sans-serif;--body:"Manrope",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 *{box-sizing:border-box}
-body{margin:0;min-height:100vh;color:var(--ivory);font:400 16px/1.5 var(--body);
+body{margin:0;min-height:100vh;border-top:6px solid #e0476b;color:var(--ivory);font:400 16px/1.5 var(--body);
   background:radial-gradient(900px 600px at 80% -10%,var(--plum),transparent 70%),var(--night);background-attachment:fixed;
   padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
 .wrap{max-width:720px;margin:0 auto;padding:28px 16px 80px}
@@ -20,7 +21,7 @@ h1{font-size:26px} h2{font-size:18px;margin-bottom:14px} h3{font-size:15px;margi
 p{margin:0}.mute{color:var(--mute)}.hide{display:none!important}
 button,input,select,textarea{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--gold);outline-offset:3px}
-.ver{position:fixed;top:calc(env(safe-area-inset-top) + 6px);left:10px;font-size:12px;color:var(--mute);opacity:.8;z-index:5;pointer-events:none}
+.ver{position:fixed;top:calc(env(safe-area-inset-top) + 12px);left:10px;font-size:12px;color:var(--mute);opacity:.8;z-index:5;pointer-events:none}
 .top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:24px}
 .link{background:none;border:0;color:var(--gold);padding:8px 0;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 .sec{border:1px solid var(--line);background:rgba(255,255,255,.04);border-radius:14px;padding:18px;margin-bottom:20px}
@@ -53,7 +54,7 @@ input[type=checkbox]{width:auto;margin-right:8px}
 </style>
 </head>
 <body>
-<div class="ver">Admin_v.1.007.000</div>
+<div class="ver">Admin_v.1.008.000</div>
 <div class="wrap">
 
   <section id="auth" class="hide">
