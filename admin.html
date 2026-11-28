@@ -52,7 +52,7 @@ input[type=checkbox]{width:auto;margin-right:8px}
 </style>
 </head>
 <body>
-<div class="ver">Admin_v.1.003.000</div>
+<div class="ver">Admin_v.1.004.000</div>
 <div class="wrap">
 
   <section id="auth" class="hide">
@@ -258,6 +258,7 @@ function render(){
     <div class="sec"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Живая картина</h2>
       <button class="btn sm ghost" data-act="refresh">Обновить</button></div>
       <p class="small" style="margin:8px 0 14px">Обновляется каждые 10 секунд. Это видите только вы.</p>
+      <p class="small" style="margin:-6px 0 14px"><a class="link" href="ceremony.html?poll=${p.id}" target="_blank" rel="noopener">Открыть экран церемонии для проектора ↗</a></p>
       <div id="live"><p class="small">Загрузка…</p></div></div>`;
   renderLive();
 }
@@ -273,8 +274,9 @@ function renderLive(){
       ${res.map((r,i) => `<div class="res ${i===0 && r.votes>0 ? 'lead':''}"><i style="width:${r.votes/max*100}%"></i><span>${esc(r.candidate_name)}</span><b>${r.votes}</b></div>`).join('')}
       <div class="row" style="margin-top:8px">
         <button class="btn sm ghost" data-act="ballots" data-id="${n.id}">${S.showB.has(n.id) ? 'Скрыть «кто за кого»' : 'Кто за кого'}</button>
+        <button class="btn sm" data-act="ceremony" data-id="${n.id}">${shown ? 'Повторить церемонию' : 'Запустить церемонию'}</button>
         ${shown ? `<button class="btn sm danger" data-act="hide" data-id="${n.id}">Скрыть итоги</button>`
-                : `<button class="btn sm" data-act="reveal" data-id="${n.id}">Объявить итоги</button>`}
+                : `<button class="btn sm ghost" data-act="reveal" data-id="${n.id}">Показать без анимации</button>`}
       </div>
       ${S.showB.has(n.id) ? `<div style="margin-top:10px">${S.poll.privacy === 'anonymous'
         ? '<p class="small">Режим анонимный: связь голосов с людьми не хранится, видеть тут нечего.</p>'
@@ -303,6 +305,11 @@ document.addEventListener('click', async ev => {
     case 'reveal': {
       if (S.poll.status === 'open' && !confirm('Голосование ещё идёт. Объявить итоги этой номинации всё равно?')) return;
       if (await run(sb.rpc('reveal_nomination', { p_nomination: id }), 'Итоги объявлены')) return loadPoll(S.poll.id);
+      return;
+    }
+    case 'ceremony': {
+      if (S.poll.status === 'open' && !confirm('Голосование ещё идёт. Запустить церемонию для этой номинации всё равно?')) return;
+      if (await run(sb.rpc('start_ceremony', { p_nomination: id }), 'Церемония запущена')) return loadLive();
       return;
     }
     case 'hide': if (await run(sb.rpc('hide_nomination', { p_nomination: id }), 'Итоги скрыты')) return loadLive(); return;

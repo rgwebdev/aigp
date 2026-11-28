@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Церемония</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&family=Manrope:wght@400;600;700&display=swap&subset=cyrillic" rel="stylesheet">
+<style>
+:root{--night:#140a24;--plum:#3a1c68;--line:rgba(246,211,138,.22);--gold:#f6d38a;--coral:#ff6a5c;--ivory:#fff8ec;--mute:#b9a9d6}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:var(--ivory);font:400 16px/1.5 "Manrope",system-ui,sans-serif;
+  background:radial-gradient(1000px 700px at 70% -10%,var(--plum),transparent 70%),var(--night);background-attachment:fixed}
+.hide{display:none!important}
+.ver{position:fixed;top:6px;left:10px;font-size:12px;color:var(--mute);opacity:.7;z-index:5;pointer-events:none}
+.center{min-height:100vh;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px}
+.in{width:min(520px,100%)}
+.in.big{width:min(1000px,100%)}
+h1{font-family:"Unbounded","Arial Black",sans-serif;margin:0 0 12px;line-height:1.15;font-size:clamp(26px,5vw,64px)}
+.k{font-weight:700;letter-spacing:.28em;text-transform:uppercase;color:var(--gold);font-size:clamp(12px,1.6vw,20px);margin-bottom:2.5vh}
+.sub{color:var(--mute);font-size:clamp(16px,2vw,26px)}
+label{display:block;font-weight:600;margin:14px 0 5px;text-align:left}
+input{width:100%;padding:13px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.06);font:inherit;color:inherit;font-size:17px}
+.btn{display:block;width:100%;margin-top:20px;padding:14px;border:0;border-radius:10px;background:var(--gold);color:#2a1500;font-weight:700;font-size:17px;cursor:pointer}
+.err{color:var(--coral);font-weight:600;min-height:1.5em;margin-top:10px}
+.pulse{display:inline-block;width:14px;height:14px;border-radius:50%;background:var(--gold);margin-right:10px;animation:p 1.6s infinite ease-in-out}
+@keyframes p{0%,100%{opacity:.3;transform:scale(.7)}50%{opacity:1;transform:scale(1.1)}}
+</style>
+</head>
+<body>
+<div class="ver">Ceremony_v.1.001.000</div>
+
+<section id="auth" class="center hide"><div class="in">
+  <h1>Экран церемонии</h1>
+  <p class="sub">Войдите тем аккаунтом, с которого будете показывать экран.</p>
+  <form id="login" novalidate>
+    <label for="phone">Номер телефона</label><input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+7 701 123 45 67">
+    <label for="pass">Пароль</label><input id="pass" type="password" autocomplete="current-password">
+    <button class="btn" type="submit">Войти</button><p class="err" id="err" role="alert"></p>
+  </form>
+</div></section>
+
+<section id="idle" class="center hide"><div class="in big">
+  <div class="k">Новогодний вечер</div>
+  <h1 id="title"></h1>
+  <p class="sub"><span class="pulse"></span>Церемония скоро начнётся</p>
+</div></section>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="ceremony.js"></script>
+<script>
+const SUPABASE_URL = 'https://dbjhzckxldeylzyecnoj.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_w9pOwvbbrqBHAO_YquVNSA__tmKi929';
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const $ = s => document.querySelector(s);
+let poll = null, lastRun = null, channel = null, uid = null;
+
+function normPhone(raw){ let d = String(raw).replace(/\D/g,''); if (/^8\d{10}$/.test(d)) d = '7'+d.slice(1); if (/^\d{10}$/.test(d)) d = '7'+d; return d; }
+const show = id => ['auth','idle'].forEach(x => $('#'+x).classList.toggle('hide', x !== id));
+
+$('#login').addEventListener('submit', async ev => {
+  ev.preventDefault(); $('#err').textContent = '';
+  const { error } = await sb.auth.signInWithPassword({ email: normPhone($('#phone').value) + '@vote.local', password: $('#pass').value });
+  if (error) $('#err').textContent = /invalid login/i.test(error.message) ? 'Неверный номер или пароль.' : 'Не получилось войти: ' + error.message;
+});
+
+sb.auth.onAuthStateChange((_e, session) => {
+  if (session?.user) { if (uid !== session.user.id) start(session.user.id); }
+  else { uid = null; if (channel) { sb.removeChannel(channel); channel = null; } show('auth'); }
+});
+
+async function start(id){
+  uid = id;
+  const wanted = new URLSearchParams(location.search).get('poll');
+  let q = sb.from('polls').select('id,title').in('status', ['open','closed','revealed']);
+  q = wanted ? q.eq('id', wanted) : q.order('created_at', { ascending:false }).limit(1);
+  const { data } = await q;
+  poll = data && data[0];
+  $('#title').textContent = poll ? poll.title : 'Голосование не найдено';
+  show('idle');
+  if (!poll) return;
+  channel = sb.channel('ceremony-screen')
+    .on('postgres_changes', { event:'*', schema:'public', table:'ceremony' }, p => onRun(p.new))
+    .subscribe();
+}
+
+async function onRun(r){
+  if (!r || !poll || r.poll_id !== poll.id || r.run_id === lastRun) return;
+  lastRun = r.run_id;
+  const [nom, res] = await Promise.all([
+    sb.from('nominations').select('title').eq('id', r.nomination_id).single(),
+    sb.rpc('get_results', { p_nomination: r.nomination_id })
+  ]);
+  if (!res.data) return;
+  Ceremony.play({
+    title: nom.data ? nom.data.title : '',
+    rows: res.data.map(x => ({ name: x.candidate_name, desc: x.costume_title, votes: Number(x.votes) }))
+  });
+}
+
+// Esc возвращает экран в режим ожидания
+document.addEventListener('keydown', e => { if (e.key === 'Escape') Ceremony.stop(); });
+sb.auth.getSession().then(({ data }) => { if (!data.session) show('auth'); });
+</script>
+</body>
+</html>

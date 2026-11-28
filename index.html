@@ -87,7 +87,7 @@ input::placeholder{color:#7d6fa0}
 </style>
 </head>
 <body>
-<div class="ver">Page_v.1.006.000</div>
+<div class="ver">Page_v.1.007.000</div>
 <div class="wrap">
 
   <!-- ВХОД / РЕГИСТРАЦИЯ -->
@@ -135,6 +135,7 @@ input::placeholder{color:#7d6fa0}
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="ceremony.js"></script>
 <script>
 // ===== НАСТРОЙКИ: вставьте данные вашего проекта Supabase (Project Settings -> API) =====
 const SUPABASE_URL = 'https://dbjhzckxldeylzyecnoj.supabase.co';
@@ -235,10 +236,27 @@ async function start(uid){
   await loadPolls();
   channel = sb.channel('reveals')
     .on('postgres_changes', { event:'*', schema:'public', table:'nomination_reveals' }, () => refresh())
+    .on('postgres_changes', { event:'*', schema:'public', table:'ceremony' }, p => onCeremony(p.new))
     .subscribe();
   timer = setInterval(() => { if (!document.hidden) refresh(); }, 20000);
 }
+let lastRun = null;
+async function onCeremony(r){
+  if (!r || !state.poll || r.poll_id !== state.poll.id || r.run_id === lastRun) return;
+  lastRun = r.run_id;
+  const [nom, res] = await Promise.all([
+    sb.from('nominations').select('title').eq('id', r.nomination_id).single(),
+    sb.rpc('get_results', { p_nomination: r.nomination_id })
+  ]);
+  if (!res.data) return;
+  Ceremony.play({
+    title: nom.data ? nom.data.title : '',
+    rows: res.data.map(x => ({ name: x.candidate_name, desc: x.costume_title, votes: Number(x.votes) })),
+    closable: true, onClose: () => refresh()
+  });
+}
 function stop(){
+  if (window.Ceremony) Ceremony.stop();
   state.uid = null; state.poll = null;
   if (channel) { sb.removeChannel(channel); channel = null; }
   clearInterval(timer);
