@@ -29,6 +29,7 @@ button,input{font:inherit;color:inherit}
 .hide{display:none!important}
 .appcard{border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:34px;background:rgba(255,255,255,.04)}
 .appcard h2{margin-bottom:4px}
+.prize{margin:6px 0 0;color:var(--gold);font-weight:600}
 
 .ver{position:fixed;top:calc(env(safe-area-inset-top) + 6px);left:10px;font-size:12px;color:var(--mute);opacity:.8;z-index:5;pointer-events:none}
 
@@ -89,7 +90,7 @@ input::placeholder{color:#7d6fa0}
 </style>
 </head>
 <body>
-<div class="ver">Page_v.1.010.000</div>
+<div class="ver">Page_v.1.011.000</div>
 <div class="wrap">
 
   <!-- ВХОД / РЕГИСТРАЦИЯ -->
@@ -262,6 +263,7 @@ function waitForApproval(){
   }, 6000);
 }
 async function enter(){
+  await sb.rpc('tick_polls');   // открыть/закрыть конкурсы по расписанию
   await loadPolls();
   channel = sb.channel('reveals')
     .on('postgres_changes', { event:'*', schema:'public', table:'nomination_reveals' }, () => refresh())
@@ -274,12 +276,13 @@ async function onCeremony(r){
   if (!r || !state.poll || r.poll_id !== state.poll.id || r.run_id === lastRun) return;
   lastRun = r.run_id;
   const [nom, res] = await Promise.all([
-    sb.from('nominations').select('title').eq('id', r.nomination_id).single(),
+    sb.from('nominations').select('title,prize').eq('id', r.nomination_id).single(),
     sb.rpc('get_results', { p_nomination: r.nomination_id })
   ]);
   if (!res.data) return;
   Ceremony.play({
     title: nom.data ? nom.data.title : '',
+    prize: nom.data ? nom.data.prize : '',
     rows: res.data.map(x => ({ name: x.candidate_name, desc: x.costume_title, votes: Number(x.votes) })),
     closable: true, onClose: () => refresh()
   });
@@ -324,11 +327,22 @@ async function openPoll(id){
   render();
 }
 const typing = () => { const a = document.activeElement; return !!a && /INPUT|TEXTAREA/.test(a.tagName) && !!a.closest('#view'); };
-const refresh = () => { if (typing()) return; return state.poll ? openPoll(state.poll.id) : loadPolls(); };
+const refresh = async () => { if (typing()) return; await sb.rpc('tick_polls'); return state.poll ? openPoll(state.poll.id) : loadPolls(); };
 
 /* ---------- отрисовка ---------- */
 const STATUS = { open:'Голосование идёт', closed:'Голосование завершено', revealed:'Итоги объявлены' };
-const statusLabel = p => (p.status === 'draft' && p.applications_open) ? 'Приём заявок' : (STATUS[p.status] || '');
+const fmtDT = iso => new Date(iso).toLocaleString('ru-RU', { day:'numeric', month:'long', hour:'2-digit', minute:'2-digit' });
+const winOf = p => { const now = Date.now(); if (p.opens_at && new Date(p.opens_at) > now) return 'wait'; if (p.closes_at && new Date(p.closes_at) <= now) return 'closed'; return 'open'; };
+const statusLabel = p => {
+  if (p.status === 'draft' && p.applications_open) return 'Приём заявок';
+  if (p.status === 'open') {
+    const w = winOf(p);
+    if (w === 'wait') return `Голосование начнётся ${fmtDT(p.opens_at)}`;
+    if (w === 'closed') return 'Голосование завершено';
+    return p.closes_at ? `Голосование идёт до ${fmtDT(p.closes_at)}` : 'Голосование идёт';
+  }
+  return STATUS[p.status] || '';
+};
 function canVote(){ const f = state.profile, k = f.kind; return f.is_admin || k === 'company' || k === 'test' || (k === 'guest' && state.poll.vote_rule === 'all'); }
 function canApply(){ const p = state.poll, f = state.profile, k = f.kind; return p.applications_open && (f.is_admin || k === 'company' || k === 'test' || (k === 'guest' && p.apply_rule === 'all')); }
 function appCardHTML(){
@@ -375,9 +389,11 @@ function nomHTML(n, order){
       <span>${esc(r.candidate_name)}</span><b>${r.votes}</b></div>`).join('');
   } else if (state.voted.has(n.id)) {
     body = '<p class="note ok">✓ Ваш голос принят</p>';
-  } else if (state.poll.status === 'open' && !canVote()) {
+  } else if (state.poll.status === 'open' && winOf(state.poll) === 'wait') {
+    body = `<p class="note">Голосование ещё не началось. Оно откроется ${fmtDT(state.poll.opens_at)}.</p>`;
+  } else if (state.poll.status === 'open' && winOf(state.poll) === 'open' && !canVote()) {
     body = '<p class="note">В этом конкурсе голосуют только сотрудники.</p>';
-  } else if (state.poll.status === 'open') {
+  } else if (state.poll.status === 'open' && winOf(state.poll) === 'open') {
     body = `<div class="cands">${order.map(c => `
       <div class="cand">
         <div class="num">${c.number}</div>
@@ -391,7 +407,7 @@ function nomHTML(n, order){
   } else {
     body = '<p class="note">Голосование завершено. Итоги покажем на церемонии.</p>';
   }
-  return `<div class="nom"><h2>${esc(n.title)}</h2>${n.description ? `<p class="mute">${esc(n.description)}</p>` : ''}<div style="height:14px"></div>${body}</div>`;
+  return `<div class="nom"><h2>${esc(n.title)}</h2>${n.description ? `<p class="mute">${esc(n.description)}</p>` : ''}${n.prize ? `<p class="prize">🏆 Приз: ${esc(n.prize)}</p>` : ''}<div style="height:14px"></div>${body}</div>`;
 }
 
 /* ---------- клики и подтверждение голоса ---------- */

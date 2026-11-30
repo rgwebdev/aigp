@@ -52,11 +52,12 @@ input[type=checkbox]{width:auto;margin-right:8px}
 .tbl{width:100%;border-collapse:collapse;font-size:14px}.tbl th,.tbl td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}.tbl th{color:var(--mute);font-weight:600}
 summary{cursor:pointer;color:var(--gold);font-weight:700;margin:6px 0}
 select.sm{width:auto;padding:6px 8px;font-size:14px}
+.thumb{width:44px;height:44px;border-radius:8px;object-fit:cover;margin-right:10px;vertical-align:middle}
 .pollbtn{width:100%;text-align:left;cursor:pointer;background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px}
 </style>
 </head>
 <body>
-<div class="ver">Admin_v.1.012.000</div>
+<div class="ver">Admin_v.1.013.000</div>
 <div class="wrap">
 
   <section id="auth" class="hide">
@@ -97,7 +98,7 @@ const SUPABASE_ANON_KEY = 'sb_publishable_w9pOwvbbrqBHAO_YquVNSA__tmKi929';
 
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $ = s => document.querySelector(s);
-const S = { uid:null, who:{people:[],lists:[],receipts:[]}, whoNom:'', people:[], lists:[], apps:[], sims:[], simPeople:[], simNoms:[], polls:[], poll:null, noms:[], cands:[], profs:[], revealed:new Set(), counts:{}, results:{}, ballots:{}, showB:new Set(), allow:0 };
+const S = { uid:null, editNom:null, editCand:null, who:{people:[],lists:[],receipts:[]}, whoNom:'', people:[], lists:[], apps:[], sims:[], simPeople:[], simNoms:[], polls:[], poll:null, noms:[], cands:[], profs:[], revealed:new Set(), counts:{}, results:{}, ballots:{}, showB:new Set(), allow:0 };
 const STATUS = { draft:'Черновик', open:'Голосование идёт', closed:'Закрыто', revealed:'Итоги объявлены' };
 const PRIV = { open:'Открытое: после итогов все видят, кто за кого', organizer:'Закрытое: кто за кого видит только админ', anonymous:'Анонимное: связь голоса с человеком не хранится' };
 let timer = null;
@@ -124,6 +125,16 @@ function extractPeople(text){
 }
 document.addEventListener('change', async ev => {
   const t = ev.target;
+  if (t.dataset && t.dataset.upload) {   // загрузка фото участника
+    const file = t.files[0]; if (!file) return;
+    const target = $('#' + t.dataset.upload), info = $('#' + t.dataset.upload + '-info');
+    info.textContent = 'Загружаю фото…';
+    try {
+      const url = await uploadPhoto(file);
+      target.value = url; info.innerHTML = `<img class="thumb" src="${esc(url)}" alt="">Фото загружено. Не забудьте нажать «${t.id.startsWith('ec') ? 'Сохранить' : 'Добавить'}».`;
+    } catch (e) { info.textContent = 'Не удалось загрузить фото: ' + (e.message || 'ошибка') + '. Проверьте, что выполнен файл 007_schedule_prize_photos.sql.'; }
+    t.value = ''; return;
+  }
   if (t.id === 'who-nom') { S.whoNom = t.value; const el = $('#who'); if (el) el.innerHTML = whoHTML(); return; }
   if (t.dataset && t.dataset.kindsel) {   // смена типа человека в таблице
     if (await run(sb.rpc('set_kind', { p_profile: t.dataset.kindsel, p_kind: t.value }), 'Тип изменён')) { await loadAccess(); render(); }
@@ -168,6 +179,7 @@ async function boot(uid){
 /* ---------- данные ---------- */
 async function loadPolls(){
   clearInterval(timer);
+  await sb.rpc('tick_polls');
   const data = await run(sb.from('polls').select('*').order('created_at', { ascending:false }));
   S.polls = data || []; S.poll = null; await loadSims(); await loadAccess(); render();
   // пока админ на главной, список «ждут допуска» обновляется сам
@@ -255,6 +267,7 @@ async function loadApps(){
   S.apps = data || []; const el = $('#apps'); if (el) el.innerHTML = appsHTML();
 }
 async function loadPoll(id){
+  await sb.rpc('tick_polls');
   const [p, n, c, pr, ap] = await Promise.all([
     sb.from('polls').select('*').eq('id', id).single(),
     sb.from('nominations').select('*').eq('poll_id', id).order('sort_order').order('created_at'),
@@ -264,7 +277,7 @@ async function loadPoll(id){
   ]);
   S.poll = p.data; S.noms = n.data || []; S.cands = (c.data || []).map((x,i) => ({ ...x, number:i+1 })); S.profs = pr.data || []; S.apps = ap.data || [];
   render(); await loadLive(); loadWho();
-  clearInterval(timer); timer = setInterval(() => { if (!document.hidden && S.poll) { loadLive(); loadApps(); loadWho(); } }, 10000);
+  clearInterval(timer); timer = setInterval(() => { if (!document.hidden && S.poll) { sb.rpc('tick_polls').then(() => {}); loadLive(); loadApps(); loadWho(); } }, 10000);
 }
 async function loadLive(){
   if (!S.poll) return;
@@ -308,6 +321,8 @@ function render(){
         <button class="btn sm ${p.status==='closed'||p.status==='revealed'?'on':'ghost'}" data-act="status" data-v="closed">Закрыть голосование</button>
       </div>
       <p class="small" style="margin-top:10px">Черновик гости не видят. После закрытия голосовать уже нельзя. Итоги объявляются в разделе «Живая картина».</p>
+      ${p.scheduled_open && p.opens_at ? `<p class="small" style="margin-top:6px">⏰ Откроется автоматически: <b>${fmtDT(p.opens_at)}</b></p>` : ''}
+      ${p.closes_at && (p.status === 'open' || p.status === 'draft') ? `<p class="small" style="margin-top:6px">⏰ Закроется автоматически: <b>${fmtDT(p.closes_at)}</b></p>` : ''}
     </div>
 
     <form id="settings" class="sec"><h2>Настройки</h2>
@@ -317,6 +332,11 @@ function render(){
       <label for="s-priv">Приватность голосов</label>
       <select id="s-priv">${Object.entries(PRIV).map(([k,t]) => `<option value="${k}" ${p.privacy===k?'selected':''}>${esc(t)}</option>`).join('')}</select>
       <p class="small" style="margin-top:6px">Меняется только для новых голосов. Уже отданные остаются как были. Менять режим после начала голосования не стоит.</p>
+      <label for="s-opens">Открыть автоматически в (необязательно)</label>
+      <input id="s-opens" type="datetime-local" value="${toLocalInput(p.opens_at)}">
+      <label for="s-closes">Закрыть автоматически в (необязательно)</label>
+      <input id="s-closes" type="datetime-local" value="${toLocalInput(p.closes_at)}">
+      <p class="small" style="margin-top:6px">Время ваше, по часам этого устройства. Чтобы конкурс сам открылся, оставьте его черновиком и задайте время открытия. Пустые поля значат «открываю и закрываю вручную». Переключение происходит, как только на сайт кто-то заходит или пытается проголосовать, обычно в пределах нескольких секунд.</p>
       <label for="s-vote">Кто может голосовать</label>
       <select id="s-vote"><option value="all" ${p.vote_rule==='all'?'selected':''}>Все допущенные: сотрудники и гости</option><option value="company" ${p.vote_rule==='company'?'selected':''}>Только сотрудники</option></select>
       <label for="s-apply">Кто может подавать заявку на участие</label>
@@ -326,26 +346,9 @@ function render(){
       <button class="btn" type="submit">Сохранить</button>
     </form>
 
-    <div class="sec"><h2>Номинации</h2>
-      ${S.noms.map(n => `<div class="item"><span><b>${esc(n.title)}</b>${n.description ? `<br><span class="small">${esc(n.description)}</span>` : ''}</span>
-        <button class="btn sm danger" data-act="delnom" data-id="${n.id}">Удалить</button></div>`).join('') || '<p class="small">Номинаций пока нет.</p>'}
-      <form id="addnom"><label for="n-title">Новая номинация</label><input id="n-title" maxlength="120" placeholder="Например: Самый вкусный ужин" required>
-        <label for="n-desc">Пояснение (необязательно)</label><input id="n-desc" maxlength="200">
-        <button class="btn" type="submit">Добавить</button></form>
-    </div>
+    ${nomsSection()}
 
-    <div class="sec"><h2>Участники конкурса</h2>
-      ${S.cands.map(c => { const pr = S.profs.find(x => x.id === c.profile_id);
-        return `<div class="item"><span><span class="num">${c.number}</span><b>${esc(c.name)}</b>${c.costume_title ? ` — ${esc(c.costume_title)}` : ''}${pr ? `<br><span class="small">автор: ${esc(pr.display_name)}</span>` : ''}</span>
-        <button class="btn sm danger" data-act="delcand" data-id="${c.id}">Удалить</button></div>`; }).join('') || '<p class="small">Участников пока нет.</p>'}
-      <form id="addcand"><label for="c-name">Название или имя</label><input id="c-name" maxlength="80" required>
-        <label for="c-costume">Описание: с чем выходит на конкурс (необязательно)</label><input id="c-costume" maxlength="120">
-        <label for="c-photo">Ссылка на фото (https://…, необязательно)</label><input id="c-photo" type="url" placeholder="https://">
-        <label for="c-prof">Привязать к зарегистрированному человеку</label>
-        <select id="c-prof"><option value="">— не привязывать —</option>${S.profs.map(x => `<option value="${x.id}">${esc(x.display_name)} (${esc(x.phone)})</option>`).join('')}</select>
-        <p class="small" style="margin-top:6px">Если участник уже зарегистрирован на сайте, привяжите его: за себя он голосовать не сможет.</p>
-        <button class="btn" type="submit">Добавить</button></form>
-    </div>
+    ${candsSection()}
 
     <div class="sec"><h2>Заявки на участие</h2>
       <p class="small" style="margin-bottom:10px">Сотрудники подают заявки сами, когда приём открыт (галочка в настройках). Одобренный человек сразу появляется в участниках.</p>
@@ -388,6 +391,79 @@ function renderLive(){
         : (b && b.length ? b.map(x => `<div class="item small"><span>${esc(x.voter_name || 'аноним')}</span><span>→ ${esc(x.candidate_name)}</span></div>`).join('') : '<p class="small">Голосов пока нет.</p>')}</div>` : ''}
     </div>`;
   }).join('');
+}
+
+/* ---------- время, фото ---------- */
+const fmtDT = iso => new Date(iso).toLocaleString('ru-RU', { day:'numeric', month:'long', hour:'2-digit', minute:'2-digit' });
+const toLocalInput = iso => { if (!iso) return ''; const d = new Date(iso), z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`; };
+const fromLocalInput = v => v ? new Date(v).toISOString() : null;
+const rerender = () => { render(); loadWho(); };   // перерисовать страницу конкурса без перезагрузки данных
+
+async function resizeImage(file, max = 1000){
+  let bmp;
+  try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+  catch { bmp = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file); }); }
+  const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return await new Promise(r => c.toBlob(r, 'image/jpeg', 0.82));
+}
+async function uploadPhoto(file){
+  const blob = await resizeImage(file);
+  const path = `participants/${crypto.randomUUID()}.jpg`;
+  const { error } = await sb.storage.from('photos').upload(path, blob, { contentType: 'image/jpeg', upsert: false });
+  if (error) throw error;
+  return sb.storage.from('photos').getPublicUrl(path).data.publicUrl;
+}
+
+/* ---------- номинации и участники: список, правка, порядок ---------- */
+function nomsSection(){
+  const items = S.noms.map((n, i) => S.editNom === n.id
+    ? `<form class="item" id="editnom" data-id="${n.id}" style="display:block">
+         <label for="en-title">Название</label><input id="en-title" maxlength="120" value="${esc(n.title)}" required>
+         <label for="en-desc">Пояснение</label><input id="en-desc" maxlength="200" value="${esc(n.description || '')}">
+         <label for="en-prize">Приз (необязательно)</label><input id="en-prize" maxlength="200" value="${esc(n.prize || '')}">
+         <div class="row"><button class="btn sm" type="submit" style="margin-top:14px">Сохранить</button>
+         <button class="btn sm ghost" type="button" style="margin-top:14px" data-act="editcancel">Отмена</button></div></form>`
+    : `<div class="item"><span><span class="num">${i + 1}</span><b>${esc(n.title)}</b>${n.description ? `<br><span class="small">${esc(n.description)}</span>` : ''}${n.prize ? `<br><span class="small">Приз: ${esc(n.prize)}</span>` : ''}</span>
+        <span class="row"><button class="btn sm ghost" data-act="nomup" data-id="${n.id}" ${i === 0 ? 'disabled' : ''} aria-label="Выше">↑</button>
+        <button class="btn sm ghost" data-act="nomdown" data-id="${n.id}" ${i === S.noms.length - 1 ? 'disabled' : ''} aria-label="Ниже">↓</button>
+        <button class="btn sm ghost" data-act="editnom" data-id="${n.id}">Изменить</button>
+        <button class="btn sm danger" data-act="delnom" data-id="${n.id}">Удалить</button></span></div>`).join('') || '<p class="small">Номинаций пока нет.</p>';
+  return `<div class="sec"><h2>Номинации</h2>
+    <p class="small" style="margin-bottom:8px">Стрелками меняется порядок: в таком порядке номинации видят гости и проходит церемония.</p>${items}
+    <form id="addnom"><label for="n-title">Новая номинация</label><input id="n-title" maxlength="120" placeholder="Например: Самый красивый костюм" required>
+      <label for="n-desc">Пояснение (необязательно)</label><input id="n-desc" maxlength="200">
+      <label for="n-prize">Приз (необязательно)</label><input id="n-prize" maxlength="200" placeholder="Например: Сертификат на ужин">
+      <button class="btn" type="submit">Добавить</button></form></div>`;
+}
+const profOptions = sel => `<option value="">— не привязывать —</option>${S.profs.map(x => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${esc(x.display_name)} (${esc(x.phone)})</option>`).join('')}`;
+const photoFields = (pfx, url) => `
+  <label for="${pfx}-file">Загрузить фото с телефона или компьютера</label>
+  <input id="${pfx}-file" type="file" accept="image/*" data-upload="${pfx}-photo">
+  <label for="${pfx}-photo">Или ссылка на фото (https://…)</label>
+  <input id="${pfx}-photo" type="url" placeholder="https://" value="${esc(url || '')}">
+  <p class="small" id="${pfx}-photo-info" style="margin-top:6px">${url ? `<img class="thumb" src="${esc(url)}" alt="">Фото добавлено. Чтобы убрать, очистите ссылку.` : ''}</p>`;
+function candsSection(){
+  const items = S.cands.map(c => { const pr = S.profs.find(x => x.id === c.profile_id);
+    return S.editCand === c.id
+    ? `<form class="item" id="editcand" data-id="${c.id}" style="display:block">
+         <label for="ec-name">Название или имя</label><input id="ec-name" maxlength="80" value="${esc(c.name)}" required>
+         <label for="ec-costume">Описание: с чем выходит на конкурс</label><input id="ec-costume" maxlength="120" value="${esc(c.costume_title || '')}">
+         ${photoFields('ec', c.photo_url)}
+         <label for="ec-prof">Привязать к зарегистрированному человеку</label><select id="ec-prof">${profOptions(c.profile_id)}</select>
+         <div class="row"><button class="btn sm" type="submit" style="margin-top:14px">Сохранить</button>
+         <button class="btn sm ghost" type="button" style="margin-top:14px" data-act="editcancel">Отмена</button></div></form>`
+    : `<div class="item"><span>${c.photo_url ? `<img class="thumb" src="${esc(c.photo_url)}" alt="">` : ''}<span class="num">${c.number}</span><b>${esc(c.name)}</b>${c.costume_title ? ` — ${esc(c.costume_title)}` : ''}${pr ? `<br><span class="small">аккаунт: ${esc(pr.display_name)}</span>` : ''}</span>
+        <span class="row"><button class="btn sm ghost" data-act="editcand" data-id="${c.id}">Изменить</button>
+        <button class="btn sm danger" data-act="delcand" data-id="${c.id}">Удалить</button></span></div>`; }).join('') || '<p class="small">Участников пока нет.</p>';
+  return `<div class="sec"><h2>Участники конкурса</h2>${items}
+    <form id="addcand"><label for="c-name">Название или имя</label><input id="c-name" maxlength="80" required>
+      <label for="c-costume">Описание: с чем выходит на конкурс (необязательно)</label><input id="c-costume" maxlength="120">
+      ${photoFields('c', '')}
+      <label for="c-prof">Привязать к зарегистрированному человеку</label><select id="c-prof">${profOptions('')}</select>
+      <p class="small" style="margin-top:6px">Если участник уже зарегистрирован на сайте, привяжите его: за себя он голосовать не сможет. Номер участника присваивается при добавлении и не меняется.</p>
+      <button class="btn" type="submit">Добавить</button></form></div>`;
 }
 
 /* ---------- допуск людей: списки, лобби, типы ---------- */
@@ -486,8 +562,23 @@ document.addEventListener('click', async ev => {
     case 'refresh': return loadPoll(S.poll.id);
     case 'status': {
       if (t.dataset.v === 'open' && (!S.noms.length || !S.cands.length)) return toast('Сначала добавьте номинации и участников.', true);
-      if (await run(sb.from('polls').update({ status: t.dataset.v }).eq('id', S.poll.id), 'Статус обновлён')) return loadPoll(S.poll.id);
+      const patch = { status: t.dataset.v, scheduled_open: false };
+      if (t.dataset.v === 'open') {   // открываю вручную: прошедшее закрытие и будущее открытие мешали бы
+        if (S.poll.opens_at && new Date(S.poll.opens_at) > Date.now()) patch.opens_at = null;
+        if (S.poll.closes_at && new Date(S.poll.closes_at) <= Date.now()) patch.closes_at = null;
+      }
+      if (await run(sb.from('polls').update(patch).eq('id', S.poll.id), 'Статус обновлён')) return loadPoll(S.poll.id);
       return;
+    }
+    case 'editnom': S.editNom = id; S.editCand = null; rerender(); return;
+    case 'editcand': S.editCand = id; S.editNom = null; rerender(); return;
+    case 'editcancel': S.editNom = null; S.editCand = null; rerender(); return;
+    case 'nomup': case 'nomdown': {
+      const i = S.noms.findIndex(n => n.id === id), j = t.dataset.act === 'nomup' ? i - 1 : i + 1;
+      if (i < 0 || j < 0 || j >= S.noms.length) return;
+      const arr = [...S.noms]; [arr[i], arr[j]] = [arr[j], arr[i]];
+      await Promise.all(arr.map((n, k) => n.sort_order === k + 1 ? null : sb.from('nominations').update({ sort_order: k + 1 }).eq('id', n.id)));
+      return loadPoll(S.poll.id);
     }
     case 'delnom': if (confirm('Удалить номинацию вместе со всеми её голосами?') && await run(sb.from('nominations').delete().eq('id', id))) return loadPoll(S.poll.id); return;
     case 'delcand': if (confirm('Удалить участника вместе со всеми голосами за него?') && await run(sb.from('candidates').delete().eq('id', id))) return loadPoll(S.poll.id); return;
@@ -569,10 +660,22 @@ document.addEventListener('submit', async ev => {
   if (f === 'settings') {
     if (await run(sb.from('polls').update({ title: v('#s-title'), description: v('#s-desc') || null, event_date: $('#s-date').value || null,
         privacy: $('#s-priv').value, vote_rule: $('#s-vote').value, apply_rule: $('#s-apply').value,
-        applications_open: $('#s-appopen').checked, auto_approve: $('#s-auto').checked }).eq('id', S.poll.id), 'Сохранено')) return loadPoll(S.poll.id);
+        applications_open: $('#s-appopen').checked, auto_approve: $('#s-auto').checked,
+        opens_at: fromLocalInput($('#s-opens').value), closes_at: fromLocalInput($('#s-closes').value),
+        scheduled_open: !!$('#s-opens').value && S.poll.status === 'draft' }).eq('id', S.poll.id), 'Сохранено')) return loadPoll(S.poll.id);
+  }
+  if (f === 'editnom') {
+    if (await run(sb.from('nominations').update({ title: v('#en-title'), description: v('#en-desc') || null, prize: v('#en-prize') || null }).eq('id', ev.target.dataset.id), 'Сохранено')) { S.editNom = null; return loadPoll(S.poll.id); }
+    return;
+  }
+  if (f === 'editcand') {
+    const photo = v('#ec-photo');
+    if (photo && !/^https:\/\//.test(photo)) return toast('Ссылка на фото должна начинаться с https://', true);
+    if (await run(sb.from('candidates').update({ name: v('#ec-name'), costume_title: v('#ec-costume') || null, photo_url: photo || null, profile_id: $('#ec-prof').value || null }).eq('id', ev.target.dataset.id), 'Сохранено')) { S.editCand = null; return loadPoll(S.poll.id); }
+    return;
   }
   if (f === 'addnom') {
-    if (await run(sb.from('nominations').insert({ poll_id: S.poll.id, title: v('#n-title'), description: v('#n-desc') || null, sort_order: S.noms.length + 1 }), 'Номинация добавлена')) return loadPoll(S.poll.id);
+    if (await run(sb.from('nominations').insert({ poll_id: S.poll.id, title: v('#n-title'), description: v('#n-desc') || null, prize: v('#n-prize') || null, sort_order: S.noms.length + 1 }), 'Номинация добавлена')) return loadPoll(S.poll.id);
   }
   if (f === 'addcand') {
     const photo = v('#c-photo');

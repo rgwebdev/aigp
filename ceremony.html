@@ -89,12 +89,13 @@ async function onRun(r){
   if (!r || !poll || r.poll_id !== poll.id || r.run_id === lastRun) return;
   lastRun = r.run_id;
   const [nom, res] = await Promise.all([
-    sb.from('nominations').select('title').eq('id', r.nomination_id).single(),
+    sb.from('nominations').select('title,prize').eq('id', r.nomination_id).single(),
     sb.rpc('get_results', { p_nomination: r.nomination_id })
   ]);
   if (!res.data) return;
   Ceremony.play({
     title: nom.data ? nom.data.title : '',
+    prize: nom.data ? nom.data.prize : '',
     rows: res.data.map(x => ({ name: x.candidate_name, desc: x.costume_title, votes: Number(x.votes) }))
   });
 }

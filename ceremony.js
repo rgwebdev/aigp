@@ -28,6 +28,7 @@
 .cer-win{animation:cerPop .8s cubic-bezier(.2,1.4,.4,1)}
 @keyframes cerPop{from{transform:scale(.6);opacity:0}}
 .cer-win p{margin:1.6vh 0 0;font-size:clamp(16px,2.4vw,30px);color:#e8dff8}
+.cer-prize{margin-top:3vh;font-size:clamp(18px,2.8vw,38px);font-weight:700;color:#fff8ec}
 .cer-big{font-family:"Unbounded",sans-serif;font-size:clamp(20px,3.2vw,40px);color:#f6d38a;margin-top:3vh}
 .cer canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .cer-x{position:absolute;top:calc(env(safe-area-inset-top) + 12px);right:14px;z-index:2;background:rgba(255,255,255,.1);border:1px solid rgba(246,211,138,.35);color:#fff8ec;border-radius:999px;padding:8px 16px;font:600 15px "Manrope",sans-serif;cursor:pointer}
@@ -117,7 +118,8 @@
     body.innerHTML = `<div class="cer-win"><div class="cer-k">${winners.length > 1 ? 'Ничья! Победители' : 'Победитель'}</div>
       <h2>${winners.map(w => esc(w.name)).join(' · ')}</h2>
       ${winners.length === 1 && winners[0].desc ? `<p>${esc(winners[0].desc)}</p>` : ''}
-      <div class="cer-big">${max} ${plural(max, ['голос', 'голоса', 'голосов'])}</div></div>`;
+      <div class="cer-big">${max} ${plural(max, ['голос', 'голоса', 'голосов'])}</div>
+      ${o.prize ? `<div class="cer-prize">🏆 Приз: ${esc(o.prize)}</div>` : ''}</div>`;
     if (!reduce) confetti(el, alive);
   }
 
