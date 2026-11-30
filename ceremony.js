@@ -3,10 +3,11 @@
 (function () {
   const CSS = `
 .cer{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;overflow:hidden;color:#fff8ec;
-  font-family:"Manrope",system-ui,sans-serif;background:radial-gradient(1000px 700px at 70% -10%,#3a1c68,transparent 70%),#140a24;animation:cerIn .5s ease-out}
+  font-family:"Manrope",system-ui,sans-serif;background:radial-gradient(1000px 700px at 70% -10%,var(--cer-glow,#3a1c68),transparent 70%),var(--cer-base,#140a24);animation:cerIn .5s ease-out}
 @keyframes cerIn{from{opacity:0}}
 .cer *{box-sizing:border-box}
 .cer-in{width:min(1100px,100%);max-height:100%;padding:4vh 5vw;text-align:center;overflow:hidden}
+.cer-logo{display:block;margin:0 auto 3vh;max-height:clamp(40px,10vh,120px);max-width:60%;object-fit:contain}
 .cer-k{font:700 clamp(13px,1.8vw,22px)/1.2 "Manrope",sans-serif;letter-spacing:.28em;text-transform:uppercase;color:#f6d38a;margin-bottom:2.5vh}
 .cer h1,.cer h2{font-family:"Unbounded","Arial Black",sans-serif;font-weight:700;margin:0;line-height:1.12;overflow-wrap:anywhere}
 .cer h1{font-size:clamp(30px,6.4vw,84px)}
@@ -78,10 +79,12 @@
       x.onclick = () => { ctl.cancel(); if (current === ctl) current = null; if (o.onClose) o.onClose(); };
       el.appendChild(x);
     }
+    if (o.theme && o.theme.from && o.theme.to) { el.style.setProperty('--cer-base', o.theme.from); el.style.setProperty('--cer-glow', o.theme.to); }
+    const logo = o.logo && /^https:\/\//.test(o.logo) ? `<img class="cer-logo" src="${esc(o.logo)}" alt="">` : '';
     const body = document.createElement('div'); body.className = 'cer-in'; el.appendChild(body);
 
     // 1. заставка
-    body.innerHTML = `<div class="cer-k">Итоги номинации</div><h1>${esc(o.title)}</h1><div class="cer-dots"><i></i><i></i><i></i></div>`;
+    body.innerHTML = `${logo}<div class="cer-k">Итоги номинации</div><h1>${esc(o.title)}</h1><div class="cer-dots"><i></i><i></i><i></i></div>`;
     await sleep(reduce ? 700 : 3600); if (!alive()) return;
 
     // 2. накрутка счётчиков (чем больше голосов, тем дольше считает: лидер заканчивает последним)
@@ -115,7 +118,7 @@
     rows.forEach((r, i) => els[i].classList.add(winners.includes(r) ? 'top' : 'dim'));
     await sleep(reduce ? 200 : 1300); if (!alive()) return;
     if (!winners.length) { body.innerHTML = '<div class="cer-win"><div class="cer-k">Итоги</div><h2>Голосов нет</h2></div>'; return; }
-    body.innerHTML = `<div class="cer-win"><div class="cer-k">${winners.length > 1 ? 'Ничья! Победители' : 'Победитель'}</div>
+    body.innerHTML = `<div class="cer-win">${logo}<div class="cer-k">${winners.length > 1 ? 'Ничья! Победители' : 'Победитель'}</div>
       <h2>${winners.map(w => esc(w.name)).join(' · ')}</h2>
       ${winners.length === 1 && winners[0].desc ? `<p>${esc(winners[0].desc)}</p>` : ''}
       <div class="cer-big">${max} ${plural(max, ['голос', 'голоса', 'голосов'])}</div>

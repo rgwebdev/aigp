@@ -24,12 +24,13 @@ label{display:block;font-weight:600;margin:14px 0 5px;text-align:left}
 input{width:100%;padding:13px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.06);font:inherit;color:inherit;font-size:17px}
 .btn{display:block;width:100%;margin-top:20px;padding:14px;border:0;border-radius:10px;background:var(--gold);color:#2a1500;font-weight:700;font-size:17px;cursor:pointer}
 .err{color:var(--coral);font-weight:600;min-height:1.5em;margin-top:10px}
+.logo{display:block;margin:0 auto 3vh;max-height:clamp(48px,12vh,140px);max-width:60%;object-fit:contain}
 .pulse{display:inline-block;width:14px;height:14px;border-radius:50%;background:var(--gold);margin-right:10px;animation:p 1.6s infinite ease-in-out}
 @keyframes p{0%,100%{opacity:.3;transform:scale(.7)}50%{opacity:1;transform:scale(1.1)}}
 </style>
 </head>
 <body>
-<div class="ver">Ceremony_v.1.001.000</div>
+<div class="ver">Ceremony_v.1.002.000</div>
 
 <section id="auth" class="center hide"><div class="in">
   <h1>Экран церемонии</h1>
@@ -42,8 +43,9 @@ input{width:100%;padding:13px;border-radius:10px;border:1px solid var(--line);ba
 </div></section>
 
 <section id="idle" class="center hide"><div class="in big">
-  <div class="k">Новогодний вечер</div>
+  <img class="logo hide" id="logo" alt="">
   <h1 id="title"></h1>
+  <p class="sub" id="desc" style="margin-bottom:3vh"></p>
   <p class="sub"><span class="pulse"></span>Церемония скоро начнётся</p>
 </div></section>
 
@@ -73,11 +75,16 @@ sb.auth.onAuthStateChange((_e, session) => {
 async function start(id){
   uid = id;
   const wanted = new URLSearchParams(location.search).get('poll');
-  let q = sb.from('polls').select('id,title').in('status', ['open','closed','revealed']);
+  let q = sb.from('polls').select('id,title,description,logo_url,theme_from,theme_to').in('status', ['open','closed','revealed']);
   q = wanted ? q.eq('id', wanted) : q.order('created_at', { ascending:false }).limit(1);
   const { data } = await q;
   poll = data && data[0];
   $('#title').textContent = poll ? poll.title : 'Конкурс не найден';
+  if (poll) {
+    $('#desc').textContent = poll.description || '';
+    if (poll.logo_url && /^https:\/\//.test(poll.logo_url)) { $('#logo').src = poll.logo_url; $('#logo').classList.remove('hide'); }
+    if (poll.theme_from && poll.theme_to) { document.documentElement.style.setProperty('--night', poll.theme_from); document.documentElement.style.setProperty('--plum', poll.theme_to); }
+  }
   show('idle');
   if (!poll) return;
   channel = sb.channel('ceremony-screen')
@@ -96,6 +103,7 @@ async function onRun(r){
   Ceremony.play({
     title: nom.data ? nom.data.title : '',
     prize: nom.data ? nom.data.prize : '',
+    logo: poll.logo_url, theme: poll.theme_from ? { from: poll.theme_from, to: poll.theme_to } : null,
     rows: res.data.map(x => ({ name: x.candidate_name, desc: x.costume_title, votes: Number(x.votes) }))
   });
 }

@@ -30,6 +30,7 @@ button,input{font:inherit;color:inherit}
 .appcard{border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:34px;background:rgba(255,255,255,.04)}
 .appcard h2{margin-bottom:4px}
 .prize{margin:6px 0 0;color:var(--gold);font-weight:600}
+.logo{display:block;max-height:64px;max-width:70%;margin-bottom:16px;object-fit:contain}
 
 .ver{position:fixed;top:calc(env(safe-area-inset-top) + 6px);left:10px;font-size:12px;color:var(--mute);opacity:.8;z-index:5;pointer-events:none}
 
@@ -90,7 +91,7 @@ input::placeholder{color:#7d6fa0}
 </style>
 </head>
 <body>
-<div class="ver">Page_v.1.012.000</div>
+<div class="ver">Page_v.1.013.000</div>
 <div class="wrap">
 
   <!-- ВХОД / РЕГИСТРАЦИЯ -->
@@ -285,12 +286,13 @@ async function onCeremony(r){
   Ceremony.play({
     title: nom.data ? nom.data.title : '',
     prize: nom.data ? nom.data.prize : '',
+    logo: state.poll.logo_url, theme: state.poll.theme_from ? { from: state.poll.theme_from, to: state.poll.theme_to } : null,
     rows: res.data.map(x => ({ name: x.candidate_name, desc: x.costume_title, votes: Number(x.votes) })),
     closable: true, onClose: () => refresh()
   });
 }
 function stop(){
-  entered = false;
+  entered = false; applyTheme(null);
   if (window.Ceremony) Ceremony.stop();
   state.uid = null; state.poll = null;
   if (channel) { sb.removeChannel(channel); channel = null; }
@@ -360,8 +362,15 @@ function appCardHTML(){
     <button class="btn" type="submit">${a ? 'Обновить заявку' : 'Подать заявку'}</button><p class="err" id="ap-err" role="alert"></p></form>`;
 }
 
+// цвета и логотип конкурса (оформление задаётся в админке)
+function applyTheme(p){
+  const r = document.documentElement.style;
+  if (p && p.theme_from && p.theme_to) { r.setProperty('--night', p.theme_from); r.setProperty('--plum', p.theme_to); }
+  else { r.removeProperty('--night'); r.removeProperty('--plum'); }
+}
 function render(){
   const v = $('#view');
+  applyTheme(state.poll);
   if (!state.poll) {
     v.innerHTML = state.polls.length
       ? `<h1>Конкурсы</h1><div class="cands" style="margin-top:20px">${state.polls.map(p =>
@@ -375,6 +384,7 @@ function render(){
   v.innerHTML = `
     ${state.polls.length > 1 ? '<button class="link" data-back>← Все конкурсы</button>' : ''}
     <div class="poll-head">
+      ${p.logo_url && /^https:\/\//.test(p.logo_url) ? `<img class="logo" src="${esc(p.logo_url)}" alt="">` : ''}
       <span class="status">${statusLabel(p)}</span>
       <h1>${esc(p.title)}</h1>
       ${p.description ? `<p class="mute">${esc(p.description)}</p>` : ''}
