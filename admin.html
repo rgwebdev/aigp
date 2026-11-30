@@ -63,7 +63,7 @@ details.sec>summary{margin:0}
 </style>
 </head>
 <body>
-<div class="ver">Admin_v.1.014.000</div>
+<div class="ver">Admin_v.1.015.000</div>
 <div class="wrap">
 
   <section id="auth" class="hide">
@@ -759,6 +759,23 @@ document.addEventListener('submit', async ev => {
     return;
   }
 });
+
+// когда админ возвращается на страницу, данные обновляются сразу, не дожидаясь таймера
+let lastWake = 0;
+function onWake(){
+  if (document.hidden || !S.uid) return;
+  const now = Date.now(); if (now - lastWake < 1500) return; lastWake = now;
+  sb.rpc('tick_polls').then(async () => {
+    if (S.poll) return refreshTab();
+    await loadAccess();
+    const el = $('#pending'); if (el) el.innerHTML = pendingHTML();
+    const b = $('#pendbanner'); if (b) b.innerHTML = pendBanner();
+  });
+}
+document.addEventListener('visibilitychange', onWake);
+window.addEventListener('focus', onWake);
+window.addEventListener('pageshow', onWake);
+window.addEventListener('online', onWake);
 
 sb.auth.getSession().then(({ data }) => { if (!data.session) show('auth'); });
 </script>

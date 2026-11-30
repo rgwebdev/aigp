@@ -90,7 +90,7 @@ input::placeholder{color:#7d6fa0}
 </style>
 </head>
 <body>
-<div class="ver">Page_v.1.011.000</div>
+<div class="ver">Page_v.1.012.000</div>
 <div class="wrap">
 
   <!-- ВХОД / РЕГИСТРАЦИЯ -->
@@ -262,7 +262,9 @@ function waitForApproval(){
     if (approved()) { clearInterval(lobbyTimer); await enter(); } else renderLobby();
   }, 6000);
 }
+let entered = false;
 async function enter(){
+  if (entered) return; entered = true;
   await sb.rpc('tick_polls');   // открыть/закрыть конкурсы по расписанию
   await loadPolls();
   channel = sb.channel('reveals')
@@ -288,6 +290,7 @@ async function onCeremony(r){
   });
 }
 function stop(){
+  entered = false;
   if (window.Ceremony) Ceremony.stop();
   state.uid = null; state.poll = null;
   if (channel) { sb.removeChannel(channel); channel = null; }
@@ -450,6 +453,22 @@ document.addEventListener('submit', async ev => {
   if (error) { err.textContent = errText(error); return; }
   await openPoll(state.poll.id);
 });
+
+/* ---------- мгновенное обновление, когда человек вернулся на страницу ---------- */
+let lastWake = 0;
+function onWake(){
+  if (document.hidden || !state.uid) return;
+  const now = Date.now(); if (now - lastWake < 1500) return; lastWake = now;   // visibilitychange и focus приходят парой
+  if (!approved()) {
+    loadProfile().then(() => { if (approved()) { clearInterval(lobbyTimer); enter(); } else renderLobby(); });
+    return;
+  }
+  refresh();
+}
+document.addEventListener('visibilitychange', onWake);
+window.addEventListener('focus', onWake);
+window.addEventListener('pageshow', onWake);
+window.addEventListener('online', onWake);
 
 /* ---------- старт ---------- */
 setMode('login');
