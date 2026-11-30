@@ -56,7 +56,7 @@ select.sm{width:auto;padding:6px 8px;font-size:14px}
 </style>
 </head>
 <body>
-<div class="ver">Admin_v.1.011.000</div>
+<div class="ver">Admin_v.1.012.000</div>
 <div class="wrap">
 
   <section id="auth" class="hide">
@@ -97,7 +97,7 @@ const SUPABASE_ANON_KEY = 'sb_publishable_w9pOwvbbrqBHAO_YquVNSA__tmKi929';
 
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $ = s => document.querySelector(s);
-const S = { uid:null, people:[], lists:[], apps:[], sims:[], simPeople:[], simNoms:[], polls:[], poll:null, noms:[], cands:[], profs:[], revealed:new Set(), counts:{}, results:{}, ballots:{}, showB:new Set(), allow:0 };
+const S = { uid:null, who:{people:[],lists:[],receipts:[]}, whoNom:'', people:[], lists:[], apps:[], sims:[], simPeople:[], simNoms:[], polls:[], poll:null, noms:[], cands:[], profs:[], revealed:new Set(), counts:{}, results:{}, ballots:{}, showB:new Set(), allow:0 };
 const STATUS = { draft:'Черновик', open:'Голосование идёт', closed:'Закрыто', revealed:'Итоги объявлены' };
 const PRIV = { open:'Открытое: после итогов все видят, кто за кого', organizer:'Закрытое: кто за кого видит только админ', anonymous:'Анонимное: связь голоса с человеком не хранится' };
 let timer = null;
@@ -124,6 +124,7 @@ function extractPeople(text){
 }
 document.addEventListener('change', async ev => {
   const t = ev.target;
+  if (t.id === 'who-nom') { S.whoNom = t.value; const el = $('#who'); if (el) el.innerHTML = whoHTML(); return; }
   if (t.dataset && t.dataset.kindsel) {   // смена типа человека в таблице
     if (await run(sb.rpc('set_kind', { p_profile: t.dataset.kindsel, p_kind: t.value }), 'Тип изменён')) { await loadAccess(); render(); }
     return;
@@ -182,6 +183,72 @@ async function loadAccess(){
   ]);
   S.people = pf.data || []; S.lists = pl.data || [];
 }
+// Постраничная загрузка (сервер отдаёт не больше 1000 строк за раз)
+async function fetchAll(make){
+  let out = [], from = 0;
+  for (;;) {
+    const { data, error } = await make().range(from, from + 999);
+    if (error || !data) break;
+    out = out.concat(data);
+    if (data.length < 1000) break;
+    from += 1000;
+  }
+  return out;
+}
+async function loadWho(){
+  if (!S.poll) return;
+  const ids = S.noms.map(n => n.id);
+  const [people, receipts, pl] = await Promise.all([
+    fetchAll(() => sb.from('profiles').select('id,display_name,phone,kind,is_admin,is_test').order('id')),
+    ids.length ? fetchAll(() => sb.from('vote_receipts').select('voter_id,nomination_id').in('nomination_id', ids).order('nomination_id').order('voter_id')) : Promise.resolve([]),
+    sb.from('people_lists').select('phone,kind,full_name')
+  ]);
+  S.who = { people, receipts, lists: pl.data || [] };
+  const el = $('#who');
+  if (el && !(document.activeElement && document.activeElement.id === 'who-nom')) el.innerHTML = whoHTML();
+}
+// Кто имеет право голосовать в этом конкурсе и кто уже проголосовал
+function whoData(){
+  const M = S.noms.length, nomId = S.whoNom;
+  const kinds = S.poll.vote_rule === 'company' ? ['company'] : ['company', 'guest'];
+  const voters = S.who.people.filter(x => !x.is_admin && !x.is_test && kinds.includes(x.kind));
+  const per = {};
+  S.who.receipts.forEach(r => { (per[r.voter_id] = per[r.voter_id] || new Set()).add(r.nomination_id); });
+  const total = nomId ? 1 : M;
+  const done = x => nomId ? (per[x.id] && per[x.id].has(nomId) ? 1 : 0) : (per[x.id] ? per[x.id].size : 0);
+  const notYet = voters.filter(x => done(x) < total)
+    .sort((a, b) => done(a) - done(b) || a.display_name.localeCompare(b.display_name, 'ru'));
+  const registered = new Set(S.who.people.map(x => x.phone));
+  const missing = S.who.lists.filter(l => kinds.includes(l.kind) && !registered.has(l.phone))
+    .sort((a, b) => (a.full_name || '').localeCompare(b.full_name || '', 'ru'));
+  return {
+    M, total, done, voters, notYet, missing, kinds,
+    voted: voters.filter(x => done(x) === total).length,
+    partial: voters.filter(x => done(x) > 0 && done(x) < total).length,
+    none: voters.filter(x => done(x) === 0).length,
+    waiting: S.who.people.filter(x => x.kind === 'pending').length
+  };
+}
+function whoHTML(){
+  if (!S.poll) return '';
+  if (!S.noms.length) return '<p class="small">Сначала добавьте номинации.</p>';
+  const d = whoData(), KL = { company:'сотрудник', guest:'гость' }, CAP = 200;
+  const noms = S.noms.map(n => `<option value="${n.id}" ${S.whoNom === n.id ? 'selected' : ''}>${esc(n.title)}</option>`).join('');
+  const regRows = d.notYet.slice(0, CAP).map(x => `<div class="item"><span><b>${esc(x.display_name)}</b><br><span class="small">+${esc(x.phone)} · ${KL[x.kind] || x.kind}</span></span>
+    <span class="small">${S.whoNom ? 'не голосовал' : `${d.done(x)} из ${d.M}`}</span></div>`).join('');
+  const missRows = d.missing.slice(0, CAP).map(l => `<div class="item"><span><b>${esc(l.full_name || 'Без имени')}</b><br><span class="small">+${esc(l.phone)} · ${KL[l.kind] || l.kind}</span></span></div>`).join('');
+  return `
+    <div class="row" style="margin-bottom:12px"><label for="who-nom" style="margin:0">Смотреть по номинации:</label>
+      <select id="who-nom" class="sm"><option value="">Все: в какой-либо ещё не проголосовали</option>${noms}</select></div>
+    <p class="small" style="margin-bottom:14px">Могут голосовать (зарегистрированы и допущены): <b>${d.voters.length}</b>.
+      Проголосовали${S.whoNom ? '' : ' во всех номинациях'}: <b>${d.voted}</b>${S.whoNom ? '' : `, частично: <b>${d.partial}</b>`}, ещё нет: <b>${d.none}</b>.
+      Не зарегистрировались по спискам: <b>${d.missing.length}</b>.${d.waiting ? ` Ждут допуска: <b>${d.waiting}</b> (они пока голосовать не могут).` : ''}</p>
+    <h3>${S.whoNom ? 'Не проголосовали в этой номинации' : 'Зарегистрированы, но не закончили голосовать'} (${d.notYet.length})</h3>
+    ${regRows || '<p class="small">Все допущенные уже проголосовали. 🎉</p>'}${d.notYet.length > CAP ? `<p class="small">Показаны первые ${CAP}.</p>` : ''}
+    <h3 style="margin-top:18px">Есть в списках, но ещё не зарегистрировались (${d.missing.length})</h3>
+    ${missRows || '<p class="small">Все из списков уже зарегистрировались.</p>'}${d.missing.length > CAP ? `<p class="small">Показаны первые ${CAP}.</p>` : ''}
+    <button class="btn sm ghost" style="margin-top:14px" data-act="whocopy">Скопировать оба списка</button>`;
+}
 async function loadApps(){
   if (!S.poll) return;
   const { data } = await sb.from('applications').select('*').eq('poll_id', S.poll.id).order('created_at');
@@ -196,8 +263,8 @@ async function loadPoll(id){
     sb.from('applications').select('*').eq('poll_id', id).order('created_at')
   ]);
   S.poll = p.data; S.noms = n.data || []; S.cands = (c.data || []).map((x,i) => ({ ...x, number:i+1 })); S.profs = pr.data || []; S.apps = ap.data || [];
-  render(); await loadLive();
-  clearInterval(timer); timer = setInterval(() => { if (!document.hidden && S.poll) { loadLive(); loadApps(); } }, 10000);
+  render(); await loadLive(); loadWho();
+  clearInterval(timer); timer = setInterval(() => { if (!document.hidden && S.poll) { loadLive(); loadApps(); loadWho(); } }, 10000);
 }
 async function loadLive(){
   if (!S.poll) return;
@@ -290,6 +357,10 @@ function render(){
       <p class="small" style="margin:8px 0 14px">Обновляется каждые 10 секунд. Это видите только вы.</p>
       <p class="small" style="margin:-6px 0 14px"><a class="link" href="ceremony.html?poll=${p.id}" target="_blank" rel="noopener">Открыть экран церемонии для проектора ↗</a> · <a class="link" href="qr.html" target="_blank" rel="noopener">QR-код для гостей ↗</a></p>
       <div id="live"><p class="small">Загрузка…</p></div></div>
+
+    <div class="sec"><h2>Кто ещё не проголосовал</h2>
+      <p class="small" style="margin-bottom:12px">Видите только вы. Обновляется каждые 10 секунд. Сверяется с вашими списками сотрудников и гостей, чтобы было понятно, кому напомнить.</p>
+      <div id="who"><p class="small">Загрузка…</p></div></div>
 
     <div class="sec" style="border-color:rgba(255,106,92,.45)"><h2>Опасная зона</h2>
       <p class="small">Удаление стирает конкурс целиком: номинации, участников, все голоса, итоги и заявки. Отменить это нельзя. Если конкурс прошёл и вы хотите сохранить историю, лучше просто оставьте его закрытым.</p>
@@ -429,6 +500,13 @@ document.addEventListener('click', async ev => {
     case 'ceremony': {
       if (S.poll.status === 'open' && !confirm('Голосование ещё идёт. Запустить церемонию для этой номинации всё равно?')) return;
       if (await run(sb.rpc('start_ceremony', { p_nomination: id }), 'Церемония запущена')) return loadLive();
+      return;
+    }
+    case 'whocopy': {
+      const d = whoData();
+      const text = [`Не проголосовали (${d.notYet.length}):`, ...d.notYet.map(x => `${x.display_name} +${x.phone}`), '',
+                    `Не зарегистрировались (${d.missing.length}):`, ...d.missing.map(l => `${l.full_name || 'Без имени'} +${l.phone}`)].join('\n');
+      try { await navigator.clipboard.writeText(text); toast('Списки скопированы'); } catch { toast('Не удалось скопировать: браузер не дал доступ к буферу обмена.', true); }
       return;
     }
     case 'setkind': if (await run(sb.rpc('set_kind', { p_profile: id, p_kind: t.dataset.k }))) { await loadAccess(); render(); } return;
