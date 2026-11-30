@@ -50,11 +50,13 @@ input[type=checkbox]{width:auto;margin-right:8px}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ok);color:#06281a;padding:10px 18px;border-radius:10px;font-weight:700;z-index:20;max-width:90vw}
 .toast.bad{background:var(--coral);color:#2b0505}
 .tbl{width:100%;border-collapse:collapse;font-size:14px}.tbl th,.tbl td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}.tbl th{color:var(--mute);font-weight:600}
+summary{cursor:pointer;color:var(--gold);font-weight:700;margin:6px 0}
+select.sm{width:auto;padding:6px 8px;font-size:14px}
 .pollbtn{width:100%;text-align:left;cursor:pointer;background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px}
 </style>
 </head>
 <body>
-<div class="ver">Admin_v.1.009.000</div>
+<div class="ver">Admin_v.1.011.000</div>
 <div class="wrap">
 
   <section id="auth" class="hide">
@@ -95,7 +97,7 @@ const SUPABASE_ANON_KEY = 'sb_publishable_w9pOwvbbrqBHAO_YquVNSA__tmKi929';
 
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $ = s => document.querySelector(s);
-const S = { uid:null, sims:[], simPeople:[], simNoms:[], polls:[], poll:null, noms:[], cands:[], profs:[], revealed:new Set(), counts:{}, results:{}, ballots:{}, showB:new Set(), allow:0 };
+const S = { uid:null, people:[], lists:[], apps:[], sims:[], simPeople:[], simNoms:[], polls:[], poll:null, noms:[], cands:[], profs:[], revealed:new Set(), counts:{}, results:{}, ballots:{}, showB:new Set(), allow:0 };
 const STATUS = { draft:'Черновик', open:'Голосование идёт', closed:'Закрыто', revealed:'Итоги объявлены' };
 const PRIV = { open:'Открытое: после итогов все видят, кто за кого', organizer:'Закрытое: кто за кого видит только админ', anonymous:'Анонимное: связь голоса с человеком не хранится' };
 let timer = null;
@@ -104,20 +106,30 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 function normPhone(raw){ let d = String(raw).replace(/\D/g,''); if (/^8\d{10}$/.test(d)) d = '7'+d.slice(1); if (/^\d{10}$/.test(d)) d = '7'+d; return d; }
 function toast(m, bad){ const t = $('#toast'); t.textContent = m; t.className = 'toast' + (bad ? ' bad' : ''); clearTimeout(toast.t); toast.t = setTimeout(() => t.className = 'toast hide', 3500); }
 async function run(p, ok){ const { data, error } = await p; if (error){ toast(error.message || 'Ошибка', true); return null; } if (ok) toast(ok); return data === null ? true : data; }
-// Достаёт телефоны из любого текста: строки, CSV, TSV, скопированное из таблицы
-function extractPhones(text){
-  const out = new Set(); let skipped = 0;
+// Достаёт из текста людей: телефон и, если есть, имя из соседней ячейки (строки, CSV, TSV, вставка из таблицы)
+function extractPeople(text){
+  const map = new Map(); let skipped = 0;
   for (const line of String(text).split(/\r?\n/)) {
     if (!line.trim()) continue;
-    let found = false;
-    for (const cell of line.split(/[,;\t]/)) { const p = normPhone(cell); if (/^\d{11,15}$/.test(p)) { out.add(p); found = true; } }
-    if (!found) skipped++;
+    let phone = null; const names = [];
+    for (const c of line.split(/[,;\t]/).map(x => x.trim()).filter(Boolean)) {
+      const p = normPhone(c), letters = /[A-Za-zА-Яа-яЁё]/.test(c);
+      if (/^\d{11,15}$/.test(p)) { if (!phone) phone = p; const rest = c.replace(/[+\d()\-\s.]+/g, ' ').trim(); if (letters && rest) names.push(rest); }
+      else if (letters) names.push(c);
+    }
+    if (!phone) { skipped++; continue; }
+    map.set(phone, names.join(' ') || map.get(phone) || '');
   }
-  return { phones: [...out], skipped };
+  return { people: [...map].map(([phone, name]) => ({ phone, name })), skipped };
 }
 document.addEventListener('change', async ev => {
-  if (ev.target.id !== 'a-file') return;
-  const file = ev.target.files[0]; if (!file) return;
+  const t = ev.target;
+  if (t.dataset && t.dataset.kindsel) {   // смена типа человека в таблице
+    if (await run(sb.rpc('set_kind', { p_profile: t.dataset.kindsel, p_kind: t.value }), 'Тип изменён')) { await loadAccess(); render(); }
+    return;
+  }
+  if (!t.id || !t.id.startsWith('a-file-')) return;   // загрузка файла со списком
+  const kind = t.id.slice(7), file = t.files[0]; if (!file) return;
   let text = '';
   try {
     if (/\.xlsx?$/i.test(file.name)) {
@@ -126,10 +138,10 @@ document.addEventListener('change', async ev => {
       text = wb.SheetNames.map(n => XLSX.utils.sheet_to_csv(wb.Sheets[n])).join('\n');
     } else text = await file.text();
   } catch { return toast('Не удалось прочитать файл.', true); }
-  const { phones, skipped } = extractPhones(text);
-  $('#a-list').value = phones.join('\n');
-  $('#a-info').textContent = `Найдено номеров: ${phones.length}. Строк без номера пропущено: ${skipped}. Проверьте список и нажмите «Добавить в список».`;
-  ev.target.value = '';
+  const { people, skipped } = extractPeople(text);
+  $('#a-list-' + kind).value = people.map(x => x.name ? `${x.name}; ${x.phone}` : x.phone).join('\n');
+  $('#a-info-' + kind).textContent = `Найдено людей: ${people.length}. Строк без номера пропущено: ${skipped}. Проверьте список и нажмите «Добавить в список».`;
+  t.value = '';
 });
 const show = id => ['auth','denied','app'].forEach(x => $('#'+x).classList.toggle('hide', x !== id));
 
@@ -156,19 +168,36 @@ async function boot(uid){
 async function loadPolls(){
   clearInterval(timer);
   const data = await run(sb.from('polls').select('*').order('created_at', { ascending:false }));
-  S.polls = data || []; S.poll = null; await loadSims(); render();
+  S.polls = data || []; S.poll = null; await loadSims(); await loadAccess(); render();
+  // пока админ на главной, список «ждут допуска» обновляется сам
+  timer = setInterval(async () => {
+    if (document.hidden || S.poll) return;
+    await loadAccess(); const el = $('#pending'); if (el) el.innerHTML = pendingHTML();
+  }, 8000);
+}
+async function loadAccess(){
+  const [pf, pl] = await Promise.all([
+    sb.from('profiles').select('id,display_name,phone,kind,is_admin,is_test,created_at').order('created_at', { ascending:false }),
+    sb.from('people_lists').select('phone,kind,full_name')
+  ]);
+  S.people = pf.data || []; S.lists = pl.data || [];
+}
+async function loadApps(){
+  if (!S.poll) return;
+  const { data } = await sb.from('applications').select('*').eq('poll_id', S.poll.id).order('created_at');
+  S.apps = data || []; const el = $('#apps'); if (el) el.innerHTML = appsHTML();
 }
 async function loadPoll(id){
-  const [p, n, c, pr, al] = await Promise.all([
+  const [p, n, c, pr, ap] = await Promise.all([
     sb.from('polls').select('*').eq('id', id).single(),
     sb.from('nominations').select('*').eq('poll_id', id).order('sort_order').order('created_at'),
     sb.from('candidates').select('*').eq('poll_id', id).order('created_at'),
     sb.from('profiles').select('id,display_name,phone').order('display_name'),
-    sb.from('poll_allowlist').select('phone', { count:'exact', head:true }).eq('poll_id', id)
+    sb.from('applications').select('*').eq('poll_id', id).order('created_at')
   ]);
-  S.poll = p.data; S.noms = n.data || []; S.cands = (c.data || []).map((x,i) => ({ ...x, number:i+1 })); S.profs = pr.data || []; S.allow = al.count || 0;
+  S.poll = p.data; S.noms = n.data || []; S.cands = (c.data || []).map((x,i) => ({ ...x, number:i+1 })); S.profs = pr.data || []; S.apps = ap.data || [];
   render(); await loadLive();
-  clearInterval(timer); timer = setInterval(() => { if (!document.hidden && S.poll) loadLive(); }, 10000);
+  clearInterval(timer); timer = setInterval(() => { if (!document.hidden && S.poll) { loadLive(); loadApps(); } }, 10000);
 }
 async function loadLive(){
   if (!S.poll) return;
@@ -196,7 +225,7 @@ function render(){
       <form id="newpoll" class="sec"><h3>Новый конкурс</h3>
         <label for="np-title">Название</label><input id="np-title" maxlength="120" placeholder="Новый год 2027" required>
         <button class="btn" type="submit">Создать</button></form>
-      ${S.polls.map(p => `<button class="pollbtn" data-act="open" data-id="${p.id}"><b>${esc(p.title)}</b><br><span class="pill">${STATUS[p.status]}</span></button>`).join('') || '<p class="mute">Пока нет ни одного конкурса.</p>'}${simHTML()}`;
+      ${S.polls.map(p => `<button class="pollbtn" data-act="open" data-id="${p.id}"><b>${esc(p.title)}</b><br><span class="pill">${STATUS[p.status]}</span></button>`).join('') || '<p class="mute">Пока нет ни одного конкурса.</p>'}${accessHTML()}${simHTML()}`;
     return;
   }
   const p = S.poll;
@@ -221,7 +250,12 @@ function render(){
       <label for="s-priv">Приватность голосов</label>
       <select id="s-priv">${Object.entries(PRIV).map(([k,t]) => `<option value="${k}" ${p.privacy===k?'selected':''}>${esc(t)}</option>`).join('')}</select>
       <p class="small" style="margin-top:6px">Меняется только для новых голосов. Уже отданные остаются как были. Менять режим после начала голосования не стоит.</p>
-      <label><input type="checkbox" id="s-allow" ${p.require_allowlist?'checked':''}>Голосовать могут только номера из белого списка</label>
+      <label for="s-vote">Кто может голосовать</label>
+      <select id="s-vote"><option value="all" ${p.vote_rule==='all'?'selected':''}>Все допущенные: сотрудники и гости</option><option value="company" ${p.vote_rule==='company'?'selected':''}>Только сотрудники</option></select>
+      <label for="s-apply">Кто может подавать заявку на участие</label>
+      <select id="s-apply"><option value="company" ${p.apply_rule==='company'?'selected':''}>Только сотрудники</option><option value="all" ${p.apply_rule==='all'?'selected':''}>Все допущенные</option></select>
+      <label><input type="checkbox" id="s-appopen" ${p.applications_open?'checked':''}>Приём заявок на участие открыт (конкурс станет виден допущенным людям, даже пока он черновик)</label>
+      <label><input type="checkbox" id="s-auto" ${p.auto_approve?'checked':''}>Одобрять заявки автоматически, без моей проверки</label>
       <button class="btn" type="submit">Сохранить</button>
     </form>
 
@@ -233,29 +267,23 @@ function render(){
         <button class="btn" type="submit">Добавить</button></form>
     </div>
 
-    <div class="sec"><h2>Варианты конкурса</h2>
+    <div class="sec"><h2>Участники конкурса</h2>
       ${S.cands.map(c => { const pr = S.profs.find(x => x.id === c.profile_id);
         return `<div class="item"><span><span class="num">${c.number}</span><b>${esc(c.name)}</b>${c.costume_title ? ` — ${esc(c.costume_title)}` : ''}${pr ? `<br><span class="small">автор: ${esc(pr.display_name)}</span>` : ''}</span>
-        <button class="btn sm danger" data-act="delcand" data-id="${c.id}">Удалить</button></div>`; }).join('') || '<p class="small">Вариантов пока нет.</p>'}
+        <button class="btn sm danger" data-act="delcand" data-id="${c.id}">Удалить</button></div>`; }).join('') || '<p class="small">Участников пока нет.</p>'}
       <form id="addcand"><label for="c-name">Название или имя</label><input id="c-name" maxlength="80" required>
         <label for="c-costume">Описание: с чем выходит на конкурс (необязательно)</label><input id="c-costume" maxlength="120">
         <label for="c-photo">Ссылка на фото (https://…, необязательно)</label><input id="c-photo" type="url" placeholder="https://">
-        <label for="c-prof">Автор или владелец, если это гость</label>
+        <label for="c-prof">Привязать к зарегистрированному человеку</label>
         <select id="c-prof"><option value="">— не привязывать —</option>${S.profs.map(x => `<option value="${x.id}">${esc(x.display_name)} (${esc(x.phone)})</option>`).join('')}</select>
-        <p class="small" style="margin-top:6px">Если вариант принадлежит гостю, привяжите его: за свой вариант он голосовать не сможет.</p>
+        <p class="small" style="margin-top:6px">Если участник уже зарегистрирован на сайте, привяжите его: за себя он голосовать не сможет.</p>
         <button class="btn" type="submit">Добавить</button></form>
     </div>
 
-    <form id="allow" class="sec"><h2>Белый список номеров</h2>
-      <p class="small">Сейчас в списке: <b>${S.allow}</b>${p.require_allowlist ? '' : '. Сейчас он не используется: включите галочку в настройках.'}</p>
-      <label for="a-file">Загрузить файл: Excel (.xlsx) или CSV из Google Таблиц</label>
-      <input id="a-file" type="file" accept=".csv,.tsv,.txt,.xlsx,.xls">
-      <p class="small" style="margin-top:6px">Номер можно брать из любого столбца, остальное игнорируется. Номера также можно вставить ниже, в том числе скопировав их прямо из таблицы.</p>
-      <label for="a-list">Номера</label>
-      <textarea id="a-list" placeholder="+7 701 123 45 67&#10;8 705 111 22 33"></textarea>
-      <p class="small" id="a-info" style="margin-top:6px"></p>
-      <button class="btn" type="submit">Добавить в список</button>
-    </form>
+    <div class="sec"><h2>Заявки на участие</h2>
+      <p class="small" style="margin-bottom:10px">Сотрудники подают заявки сами, когда приём открыт (галочка в настройках). Одобренный человек сразу появляется в участниках.</p>
+      <div id="apps">${appsHTML()}</div>
+    </div>
 
     <div class="sec"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Живая картина</h2>
       <button class="btn sm ghost" data-act="refresh">Обновить</button></div>
@@ -264,14 +292,14 @@ function render(){
       <div id="live"><p class="small">Загрузка…</p></div></div>
 
     <div class="sec" style="border-color:rgba(255,106,92,.45)"><h2>Опасная зона</h2>
-      <p class="small">Удаление стирает конкурс целиком: номинации, варианты, все голоса, итоги и белый список. Отменить это нельзя. Если конкурс прошёл и вы хотите сохранить историю, лучше просто оставьте его закрытым.</p>
+      <p class="small">Удаление стирает конкурс целиком: номинации, участников, все голоса, итоги и заявки. Отменить это нельзя. Если конкурс прошёл и вы хотите сохранить историю, лучше просто оставьте его закрытым.</p>
       <button class="btn danger" data-act="delpoll">Удалить конкурс</button></div>`;
   renderLive();
 }
 
 function renderLive(){
   const el = $('#live'); if (!el) return;
-  if (!S.noms.length) { el.innerHTML = '<p class="small">Добавьте номинации и варианты.</p>'; return; }
+  if (!S.noms.length) { el.innerHTML = '<p class="small">Добавьте номинации и участников.</p>'; return; }
   el.innerHTML = S.noms.map(n => {
     const res = S.results[n.id] || [], max = Math.max(1, ...res.map(r => r.votes)), shown = S.revealed.has(n.id);
     const b = S.ballots[n.id];
@@ -289,6 +317,49 @@ function renderLive(){
         : (b && b.length ? b.map(x => `<div class="item small"><span>${esc(x.voter_name || 'аноним')}</span><span>→ ${esc(x.candidate_name)}</span></div>`).join('') : '<p class="small">Голосов пока нет.</p>')}</div>` : ''}
     </div>`;
   }).join('');
+}
+
+/* ---------- допуск людей: списки, лобби, типы ---------- */
+const KIND = { company:'Сотрудник', guest:'Гость', pending:'Ждёт допуска', rejected:'Отклонён' };
+function pendingHTML(){
+  const pend = S.people.filter(x => !x.is_test && x.kind === 'pending');
+  return pend.length ? pend.map(x => `<div class="item"><span><b>${esc(x.display_name)}</b><br><span class="small">${esc(x.phone)}</span></span>
+    <span class="row"><button class="btn sm" data-act="setkind" data-id="${x.id}" data-k="company">Сотрудник</button>
+    <button class="btn sm ghost" data-act="setkind" data-id="${x.id}" data-k="guest">Гость</button>
+    <button class="btn sm danger" data-act="setkind" data-id="${x.id}" data-k="rejected">Отклонить</button></span></div>`).join('')
+    : '<p class="small">Сейчас никто не ждёт допуска.</p>';
+}
+function accessHTML(){
+  const real = S.people.filter(x => !x.is_test);
+  const cnt = k => S.lists.filter(x => x.kind === k).length;
+  const listName = ph => (S.lists.find(l => l.phone === ph) || {}).full_name;
+  const block = (k, title) => `<form id="addlist-${k}" style="margin-top:16px;padding-top:16px;border-top:1px solid var(--line)">
+      <h3>${title} <span class="pill">в списке: ${cnt(k)}</span></h3>
+      <label for="a-file-${k}">Загрузить файл: Excel (.xlsx) или CSV из Google Таблиц</label>
+      <input id="a-file-${k}" type="file" accept=".csv,.tsv,.txt,.xlsx,.xls">
+      <label for="a-list-${k}">Люди (ФИО и номер, можно вставить прямо из таблицы)</label>
+      <textarea id="a-list-${k}" placeholder="Иван Петров; +7 701 123 45 67"></textarea>
+      <p class="small" id="a-info-${k}" style="margin-top:6px"></p>
+      <div class="row"><button class="btn" type="submit">Добавить в список</button>
+      <button class="btn ghost" type="button" data-act="clearlist" data-kind="${k}">Очистить список</button></div></form>`;
+  const rows = real.filter(x => x.kind !== 'pending').slice(0, 150).map(x => x.is_admin
+    ? `<div class="item"><span><b>${esc(x.display_name)}</b> <span class="pill">админ</span><br><span class="small">${esc(x.phone)}</span></span></div>`
+    : `<div class="item"><span><b>${esc(x.display_name)}</b><br><span class="small">${esc(x.phone)}${listName(x.phone) ? ' · в списке: ' + esc(listName(x.phone)) : ''}</span></span>
+       <span class="row"><select class="sm" data-kindsel="${x.id}">${Object.entries(KIND).map(([k,t]) => `<option value="${k}" ${x.kind===k?'selected':''}>${t}</option>`).join('')}</select>
+       <button class="btn sm danger" data-act="delperson" data-id="${x.id}">Удалить</button></span></div>`).join('');
+  return `<div class="sec" style="margin-top:34px"><h2>Допуск людей</h2>
+    <p class="small">Тип человека определяется по номеру при регистрации. Сотрудники голосуют и подают заявки на участие, гости только голосуют. Тех, кого нет ни в одном списке, вы допускаете вручную ниже. Если имя при регистрации не совпадает с именем в списке («в списке: …»), это повод проверить человека.</p>
+    <h3 style="margin-top:16px">Ждут допуска</h3><div id="pending">${pendingHTML()}</div>
+    ${block('company', 'Список сотрудников')}${block('guest', 'Список гостей')}
+    <details style="margin-top:18px"><summary>Все зарегистрированные (${real.length})</summary>${rows || '<p class="small">Пока никого.</p>'}${real.length > 150 ? '<p class="small">Показаны первые 150.</p>' : ''}</details></div>`;
+}
+
+/* ---------- заявки на участие ---------- */
+function appsHTML(){
+  const ST = { pending:'ждёт решения', approved:'одобрена', rejected:'отклонена' };
+  return S.apps.map(a => `<div class="item"><span><b>${esc(a.name)}</b>${a.description ? ` — ${esc(a.description)}` : ''}<br><span class="small">${ST[a.status]}</span></span>
+    ${a.status === 'pending' ? `<span class="row"><button class="btn sm" data-act="appreview" data-id="${a.id}" data-ok="1">Одобрить</button><button class="btn sm danger" data-act="appreview" data-id="${a.id}" data-ok="0">Отклонить</button></span>` : ''}</div>`).join('')
+    || '<p class="small">Заявок пока нет.</p>';
 }
 
 /* ---------- имитация (тестовые аккаунты и голоса) ---------- */
@@ -341,14 +412,14 @@ document.addEventListener('click', async ev => {
     case 'logout': return sb.auth.signOut();
     case 'back': return loadPolls();
     case 'open': return loadPoll(id);
-    case 'refresh': return loadLive();
+    case 'refresh': return loadPoll(S.poll.id);
     case 'status': {
-      if (t.dataset.v === 'open' && (!S.noms.length || !S.cands.length)) return toast('Сначала добавьте номинации и варианты.', true);
+      if (t.dataset.v === 'open' && (!S.noms.length || !S.cands.length)) return toast('Сначала добавьте номинации и участников.', true);
       if (await run(sb.from('polls').update({ status: t.dataset.v }).eq('id', S.poll.id), 'Статус обновлён')) return loadPoll(S.poll.id);
       return;
     }
     case 'delnom': if (confirm('Удалить номинацию вместе со всеми её голосами?') && await run(sb.from('nominations').delete().eq('id', id))) return loadPoll(S.poll.id); return;
-    case 'delcand': if (confirm('Удалить вариант вместе со всеми голосами за него?') && await run(sb.from('candidates').delete().eq('id', id))) return loadPoll(S.poll.id); return;
+    case 'delcand': if (confirm('Удалить участника вместе со всеми голосами за него?') && await run(sb.from('candidates').delete().eq('id', id))) return loadPoll(S.poll.id); return;
     case 'ballots': S.showB.has(id) ? S.showB.delete(id) : S.showB.add(id); return loadLive();
     case 'reveal': {
       if (S.poll.status === 'open' && !confirm('Голосование ещё идёт. Объявить итоги этой номинации всё равно?')) return;
@@ -360,8 +431,12 @@ document.addEventListener('click', async ev => {
       if (await run(sb.rpc('start_ceremony', { p_nomination: id }), 'Церемония запущена')) return loadLive();
       return;
     }
+    case 'setkind': if (await run(sb.rpc('set_kind', { p_profile: id, p_kind: t.dataset.k }))) { await loadAccess(); render(); } return;
+    case 'clearlist': if (confirm('Очистить этот список? Уже допущенные люди останутся допущенными.') && await run(sb.rpc('clear_people_list', { p_kind: t.dataset.kind }), 'Список очищен')) { await loadAccess(); render(); } return;
+    case 'delperson': if (confirm('Удалить этот аккаунт вместе с голосами и участием? Человек сможет зарегистрироваться заново.') && await run(sb.rpc('delete_person', { p_profile: id }), 'Аккаунт удалён')) { await loadAccess(); render(); } return;
+    case 'appreview': { const ok = t.dataset.ok === '1'; if (await run(sb.rpc('review_application', { p_app: id, p_approve: ok }), ok ? 'Заявка одобрена' : 'Заявка отклонена')) return loadPoll(S.poll.id); return; }
     case 'delpoll': {
-      const typed = prompt(`Удалить конкурс «${S.poll.title}» вместе со всеми номинациями, вариантами и голосами? Это нельзя отменить.\n\nДля подтверждения введите его название:`);
+      const typed = prompt(`Удалить конкурс «${S.poll.title}» вместе со всеми номинациями, участниками и голосами? Это нельзя отменить.\n\nДля подтверждения введите его название:`);
       if (typed === null) return;
       if (typed.trim() !== S.poll.title.trim()) return toast('Название не совпало, удаление отменено.', true);
       // сначала чистим тестовые аккаунты имитаций этого конкурса, чтобы они не остались в базе
@@ -383,7 +458,7 @@ document.addEventListener('click', async ev => {
       return toast('Голосование сымитировано, номинаций: ' + ok);
     }
     case 'simdel': if (confirm('Удалить эту имитацию, её тестовые аккаунты и голоса?') && await run(sb.rpc('sim_delete', { p_sim: id }), 'Имитация удалена')) { await loadSims(); render(); } return;
-    case 'simclean': if (confirm('Удалить ВСЕ тестовые аккаунты, варианты и голоса?') && confirm('Точно удалить? Это нельзя отменить.') && await run(sb.rpc('sim_cleanup_all'), 'Тестовые данные удалены')) { await loadSims(); render(); } return;
+    case 'simclean': if (confirm('Удалить ВСЕ тестовые аккаунты, участников и голоса?') && confirm('Точно удалить? Это нельзя отменить.') && await run(sb.rpc('sim_cleanup_all'), 'Тестовые данные удалены')) { await loadSims(); render(); } return;
     case 'hide': if (await run(sb.rpc('hide_nomination', { p_nomination: id }), 'Итоги скрыты')) return loadLive(); return;
   }
 });
@@ -415,7 +490,8 @@ document.addEventListener('submit', async ev => {
   }
   if (f === 'settings') {
     if (await run(sb.from('polls').update({ title: v('#s-title'), description: v('#s-desc') || null, event_date: $('#s-date').value || null,
-        privacy: $('#s-priv').value, require_allowlist: $('#s-allow').checked }).eq('id', S.poll.id), 'Сохранено')) return loadPoll(S.poll.id);
+        privacy: $('#s-priv').value, vote_rule: $('#s-vote').value, apply_rule: $('#s-apply').value,
+        applications_open: $('#s-appopen').checked, auto_approve: $('#s-auto').checked }).eq('id', S.poll.id), 'Сохранено')) return loadPoll(S.poll.id);
   }
   if (f === 'addnom') {
     if (await run(sb.from('nominations').insert({ poll_id: S.poll.id, title: v('#n-title'), description: v('#n-desc') || null, sort_order: S.noms.length + 1 }), 'Номинация добавлена')) return loadPoll(S.poll.id);
@@ -424,13 +500,15 @@ document.addEventListener('submit', async ev => {
     const photo = v('#c-photo');
     if (photo && !/^https:\/\//.test(photo)) return toast('Ссылка на фото должна начинаться с https://', true);
     if (await run(sb.from('candidates').insert({ poll_id: S.poll.id, name: v('#c-name'), costume_title: v('#c-costume') || null,
-        photo_url: photo || null, profile_id: $('#c-prof').value || null }), 'Вариант добавлен')) return loadPoll(S.poll.id);
+        photo_url: photo || null, profile_id: $('#c-prof').value || null }), 'Участник добавлен')) return loadPoll(S.poll.id);
   }
-  if (f === 'allow') {
-    const { phones } = extractPhones($('#a-list').value);
-    if (!phones.length) return toast('Не нашёл ни одного корректного номера.', true);
-    const n = await run(sb.rpc('add_to_allowlist', { p_poll: S.poll.id, p_phones: phones }));
-    if (n !== null) { toast('Добавлено новых номеров: ' + (n === true ? 0 : n)); return loadPoll(S.poll.id); }
+  if (f.startsWith('addlist-')) {
+    const kind = f.slice(8);
+    const { people } = extractPeople($('#a-list-' + kind).value);
+    if (!people.length) return toast('Не нашёл ни одного корректного номера.', true);
+    const n = await run(sb.rpc('add_people', { p_kind: kind, p_rows: people }));
+    if (n !== null) { toast('Добавлено или обновлено записей: ' + (n === true ? 0 : n)); await loadAccess(); render(); }
+    return;
   }
 });
 

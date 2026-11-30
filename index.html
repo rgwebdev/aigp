@@ -27,6 +27,8 @@ p{margin:0}
 button,input{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--gold);outline-offset:3px}
 .hide{display:none!important}
+.appcard{border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:34px;background:rgba(255,255,255,.04)}
+.appcard h2{margin-bottom:4px}
 
 .ver{position:fixed;top:calc(env(safe-area-inset-top) + 6px);left:10px;font-size:12px;color:var(--mute);opacity:.8;z-index:5;pointer-events:none}
 
@@ -87,7 +89,7 @@ input::placeholder{color:#7d6fa0}
 </style>
 </head>
 <body>
-<div class="ver">Page_v.1.008.000</div>
+<div class="ver">Page_v.1.010.000</div>
 <div class="wrap">
 
   <!-- ВХОД / РЕГИСТРАЦИЯ -->
@@ -144,14 +146,19 @@ const SUPABASE_ANON_KEY = 'sb_publishable_w9pOwvbbrqBHAO_YquVNSA__tmKi929';
 
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $ = s => document.querySelector(s);
-const state = { uid:null, profile:null, polls:[], poll:null, noms:[], cands:[], voted:new Set(), results:{} };
-let mode = 'login', channel = null, timer = null;
+const state = { uid:null, myApp:null, profile:null, polls:[], poll:null, noms:[], cands:[], voted:new Set(), results:{} };
+let mode = 'login', channel = null, timer = null, lobbyTimer = null;
 
 const ERR = {
   already_voted:'Вы уже проголосовали в этой номинации.',
   voting_closed:'Голосование сейчас закрыто.',
   self_vote_forbidden:'За себя голосовать нельзя.',
-  not_allowed:'Вас нет в списке участников конкурса.',
+  not_approved:'Ваш допуск ещё не подтверждён организатором.',
+  not_allowed_apply:'Подавать заявки на участие могут только сотрудники.',
+  not_allowed:'В этом конкурсе голосуют только сотрудники.',
+  applications_closed:'Приём заявок закрыт.',
+  already_approved:'Ваша заявка уже одобрена.',
+  name_required:'Напишите, как вас назвать в конкурсе.',
   candidate_not_found:'Участник не найден. Обновите страницу.',
   not_authenticated:'Сессия закончилась. Войдите снова.'
 };
@@ -226,13 +233,35 @@ sb.auth.onAuthStateChange((_ev, session) => {
   else stop();
 });
 
-async function start(uid){
-  state.uid = uid;
-  $('#auth').classList.add('hide'); $('#app').classList.remove('hide');
-  const { data: prof } = await sb.from('profiles').select('display_name,is_admin').eq('id', uid).maybeSingle();
+const approved = () => !!state.profile && (state.profile.is_admin || ['company','guest','test'].includes(state.profile.kind));
+async function loadProfile(){
+  const { data: prof } = await sb.from('profiles').select('display_name,is_admin,kind').eq('id', state.uid).maybeSingle();
   state.profile = prof;
   $('#who').textContent = prof ? prof.display_name + (prof.is_admin ? ' · админ' : '') : '';
   $('#adm').classList.toggle('hide', !prof?.is_admin);
+}
+async function start(uid){
+  state.uid = uid;
+  $('#auth').classList.add('hide'); $('#app').classList.remove('hide');
+  await loadProfile();
+  if (!approved()) return waitForApproval();
+  await enter();
+}
+function renderLobby(){
+  const rej = state.profile && state.profile.kind === 'rejected';
+  $('#view').innerHTML = rej
+    ? `<h1>Доступ закрыт</h1><p class="mute" style="margin-top:12px">Организатор не подтвердил ваш номер. Если это ошибка, подойдите к организатору.</p>`
+    : `<h1>Ждём подтверждения</h1><p class="mute" style="margin-top:12px">Вашего номера нет в списках приглашённых. Организатор видит вашу регистрацию и скоро вас допустит. Эта страница обновится сама, ничего нажимать не нужно.</p>`;
+}
+function waitForApproval(){
+  renderLobby();
+  clearInterval(lobbyTimer);
+  lobbyTimer = setInterval(async () => {
+    await loadProfile();
+    if (approved()) { clearInterval(lobbyTimer); await enter(); } else renderLobby();
+  }, 6000);
+}
+async function enter(){
   await loadPolls();
   channel = sb.channel('reveals')
     .on('postgres_changes', { event:'*', schema:'public', table:'nomination_reveals' }, () => refresh())
@@ -259,12 +288,12 @@ function stop(){
   if (window.Ceremony) Ceremony.stop();
   state.uid = null; state.poll = null;
   if (channel) { sb.removeChannel(channel); channel = null; }
-  clearInterval(timer);
+  clearInterval(timer); clearInterval(lobbyTimer);
   $('#app').classList.add('hide'); $('#auth').classList.remove('hide');
 }
 
 async function loadPolls(){
-  const { data, error } = await sb.from('polls').select('*').in('status',['open','closed','revealed']).order('created_at',{ascending:false});
+  const { data, error } = await sb.from('polls').select('*').or('status.in.(open,closed,revealed),applications_open.eq.true').order('created_at',{ascending:false});
   if (error) return $('#view').innerHTML = `<p class="note">${esc(errText(error))}</p>`;
   state.polls = data || [];
   if (state.polls.length === 1) return openPoll(state.polls[0].id);
@@ -273,15 +302,17 @@ async function loadPolls(){
 
 async function openPoll(id){
   const poll = state.polls.find(p => p.id === id) || state.poll;
-  const [nm, cd, rc, rv] = await Promise.all([
+  const [nm, cd, rc, rv, ap] = await Promise.all([
     sb.from('nominations').select('*').eq('poll_id', id).order('sort_order').order('created_at'),
     sb.from('candidates').select('*').eq('poll_id', id).order('created_at'),
     sb.from('vote_receipts').select('nomination_id').eq('voter_id', state.uid),
-    sb.from('nomination_reveals').select('nomination_id')
+    sb.from('nomination_reveals').select('nomination_id'),
+    sb.from('applications').select('*').eq('poll_id', id).eq('profile_id', state.uid)
   ]);
   const { data: fresh } = await sb.from('polls').select('*').eq('id', id).maybeSingle();
   state.poll = fresh || poll;
   state.noms = nm.data || [];
+  state.myApp = (ap.data && ap.data[0]) || null;
   state.cands = (cd.data || []).map((c,i) => ({ ...c, number: i + 1 }));
   state.voted = new Set((rc.data || []).map(r => r.nomination_id));
   const shown = new Set((rv.data || []).map(r => r.nomination_id));
@@ -292,10 +323,25 @@ async function openPoll(id){
   }));
   render();
 }
-const refresh = () => state.poll ? openPoll(state.poll.id) : loadPolls();
+const typing = () => { const a = document.activeElement; return !!a && /INPUT|TEXTAREA/.test(a.tagName) && !!a.closest('#view'); };
+const refresh = () => { if (typing()) return; return state.poll ? openPoll(state.poll.id) : loadPolls(); };
 
 /* ---------- отрисовка ---------- */
 const STATUS = { open:'Голосование идёт', closed:'Голосование завершено', revealed:'Итоги объявлены' };
+const statusLabel = p => (p.status === 'draft' && p.applications_open) ? 'Приём заявок' : (STATUS[p.status] || '');
+function canVote(){ const f = state.profile, k = f.kind; return f.is_admin || k === 'company' || k === 'test' || (k === 'guest' && state.poll.vote_rule === 'all'); }
+function canApply(){ const p = state.poll, f = state.profile, k = f.kind; return p.applications_open && (f.is_admin || k === 'company' || k === 'test' || (k === 'guest' && p.apply_rule === 'all')); }
+function appCardHTML(){
+  const p = state.poll, a = state.myApp;
+  if (a && a.status === 'approved') return '<p class="note ok" style="margin-bottom:34px">✓ Вы участвуете в конкурсе</p>';
+  if (!canApply()) return a ? `<p class="note" style="margin-bottom:34px">Ваша заявка: ${a.status === 'pending' ? 'ждёт решения организатора' : 'отклонена'}.</p>` : '';
+  const note = a ? `<p class="note ${a.status === 'rejected' ? '' : 'ok'}" style="margin:12px 0 4px">${a.status === 'pending' ? 'Заявка отправлена и ждёт решения организатора. Ниже её можно изменить.' : 'Заявка отклонена. Вы можете отправить новую.'}</p>` : '';
+  return `<form id="appform" class="appcard"><h2>Участвовать в конкурсе</h2>
+    <p class="mute" style="margin-top:6px">${p.auto_approve ? 'Подайте заявку, и вы сразу станете участником.' : 'Подайте заявку: организатор увидит её и добавит вас в участники.'}</p>${note}
+    <label for="ap-name">Как вас назвать</label><input id="ap-name" maxlength="80" value="${esc(a ? a.name : state.profile.display_name)}" required>
+    <label for="ap-desc">С чем вы выходите (необязательно)</label><input id="ap-desc" maxlength="200" value="${esc((a && a.description) || '')}">
+    <button class="btn" type="submit">${a ? 'Обновить заявку' : 'Подать заявку'}</button><p class="err" id="ap-err" role="alert"></p></form>`;
+}
 
 function render(){
   const v = $('#view');
@@ -303,7 +349,7 @@ function render(){
     v.innerHTML = state.polls.length
       ? `<h1>Конкурсы</h1><div class="cands" style="margin-top:20px">${state.polls.map(p =>
           `<button class="cand" style="text-align:left;cursor:pointer;grid-template-columns:1fr" data-poll="${p.id}">
-             <span class="cand-body"><span class="cand-name">${esc(p.title)}</span><span class="cand-costume">${STATUS[p.status]}</span></span></button>`).join('')}</div>`
+             <span class="cand-body"><span class="cand-name">${esc(p.title)}</span><span class="cand-costume">${statusLabel(p)}</span></span></button>`).join('')}</div>`
       : `<h1>Пока ничего нет</h1><p class="mute" style="margin-top:10px">Конкурс ещё не открыт. Загляните позже.</p>`;
     return;
   }
@@ -312,11 +358,12 @@ function render(){
   v.innerHTML = `
     ${state.polls.length > 1 ? '<button class="link" data-back>← Все конкурсы</button>' : ''}
     <div class="poll-head">
-      <span class="status">${STATUS[p.status] || ''}</span>
+      <span class="status">${statusLabel(p)}</span>
       <h1>${esc(p.title)}</h1>
       ${p.description ? `<p class="mute">${esc(p.description)}</p>` : ''}
     </div>
-    ${state.noms.length ? state.noms.map(n => nomHTML(n, order)).join('') : '<p class="note">Номинации ещё не добавлены.</p>'}`;
+    ${appCardHTML()}
+    ${state.noms.length ? state.noms.map(n => nomHTML(n, order)).join('') : (p.status === 'draft' ? '' : '<p class="note">Номинации ещё не добавлены.</p>')}`;
 }
 
 function nomHTML(n, order){
@@ -328,6 +375,8 @@ function nomHTML(n, order){
       <span>${esc(r.candidate_name)}</span><b>${r.votes}</b></div>`).join('');
   } else if (state.voted.has(n.id)) {
     body = '<p class="note ok">✓ Ваш голос принят</p>';
+  } else if (state.poll.status === 'open' && !canVote()) {
+    body = '<p class="note">В этом конкурсе голосуют только сотрудники.</p>';
   } else if (state.poll.status === 'open') {
     body = `<div class="cands">${order.map(c => `
       <div class="cand">
@@ -355,7 +404,7 @@ $('#view').addEventListener('click', ev => {
     const nom = state.noms.find(n => n.id === t.dataset.nom), c = state.cands.find(c => c.id === t.dataset.cand);
     pending = { nom, c };
     $('#m-title').textContent = nom.title;
-    $('#m-text').textContent = `Отдать голос за вариант №${c.number} — ${c.name}? Изменить его потом нельзя.`;
+    $('#m-text').textContent = `Отдать голос за участника №${c.number} — ${c.name}? Изменить его потом нельзя.`;
     $('#m-err').textContent = '';
     $('#modal').classList.remove('hide');
     $('#m-ok').focus();
@@ -375,6 +424,16 @@ $('#m-ok').onclick = async () => {
   state.voted.add(pending.nom.id);
   $('#modal').classList.add('hide'); pending = null; render();
 };
+
+/* ---------- заявка на участие ---------- */
+document.addEventListener('submit', async ev => {
+  if (ev.target.id !== 'appform') return;
+  ev.preventDefault();
+  const err = $('#ap-err'); err.textContent = '';
+  const { error } = await sb.rpc('submit_application', { p_poll: state.poll.id, p_name: $('#ap-name').value.trim(), p_description: $('#ap-desc').value.trim() });
+  if (error) { err.textContent = errText(error); return; }
+  await openPoll(state.poll.id);
+});
 
 /* ---------- старт ---------- */
 setMode('login');
