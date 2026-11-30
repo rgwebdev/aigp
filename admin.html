@@ -53,11 +53,17 @@ input[type=checkbox]{width:auto;margin-right:8px}
 summary{cursor:pointer;color:var(--gold);font-weight:700;margin:6px 0}
 select.sm{width:auto;padding:6px 8px;font-size:14px}
 .thumb{width:44px;height:44px;border-radius:8px;object-fit:cover;margin-right:10px;vertical-align:middle}
+.tabs{display:flex;gap:8px;overflow-x:auto;margin-bottom:18px;padding-bottom:6px}
+.tab{white-space:nowrap;background:none;border:1px solid var(--line);color:var(--mute);border-radius:999px;padding:8px 14px;cursor:pointer;font-weight:600}
+.tab.on{background:var(--gold);color:#2a1500;border-color:var(--gold)}
+.cnt{display:inline-block;min-width:20px;text-align:center;border-radius:99px;background:rgba(0,0,0,.28);padding:0 6px;font-size:12px;margin-left:4px;color:var(--ivory)}
+.tab.on .cnt{background:rgba(0,0,0,.18);color:#2a1500}
+details.sec>summary{margin:0}
 .pollbtn{width:100%;text-align:left;cursor:pointer;background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px}
 </style>
 </head>
 <body>
-<div class="ver">Admin_v.1.013.000</div>
+<div class="ver">Admin_v.1.014.000</div>
 <div class="wrap">
 
   <section id="auth" class="hide">
@@ -98,7 +104,7 @@ const SUPABASE_ANON_KEY = 'sb_publishable_w9pOwvbbrqBHAO_YquVNSA__tmKi929';
 
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $ = s => document.querySelector(s);
-const S = { uid:null, editNom:null, editCand:null, who:{people:[],lists:[],receipts:[]}, whoNom:'', people:[], lists:[], apps:[], sims:[], simPeople:[], simNoms:[], polls:[], poll:null, noms:[], cands:[], profs:[], revealed:new Set(), counts:{}, results:{}, ballots:{}, showB:new Set(), allow:0 };
+const S = { uid:null, screen:'list', tab:'basic', candCount:{}, editNom:null, editCand:null, who:{people:[],lists:[],receipts:[]}, whoNom:'', people:[], lists:[], apps:[], sims:[], simPeople:[], simNoms:[], polls:[], poll:null, noms:[], cands:[], profs:[], revealed:new Set(), counts:{}, results:{}, ballots:{}, showB:new Set(), allow:0 };
 const STATUS = { draft:'Черновик', open:'Голосование идёт', closed:'Закрыто', revealed:'Итоги объявлены' };
 const PRIV = { open:'Открытое: после итогов все видят, кто за кого', organizer:'Закрытое: кто за кого видит только админ', anonymous:'Анонимное: связь голоса с человеком не хранится' };
 let timer = null;
@@ -181,11 +187,12 @@ async function loadPolls(){
   clearInterval(timer);
   await sb.rpc('tick_polls');
   const data = await run(sb.from('polls').select('*').order('created_at', { ascending:false }));
-  S.polls = data || []; S.poll = null; await loadSims(); await loadAccess(); render();
+  S.polls = data || []; S.poll = null; S.screen = 'list'; await loadSims(); await loadAccess(); render();
   // пока админ на главной, список «ждут допуска» обновляется сам
   timer = setInterval(async () => {
     if (document.hidden || S.poll) return;
     await loadAccess(); const el = $('#pending'); if (el) el.innerHTML = pendingHTML();
+    const b = $('#pendbanner'); if (b) b.innerHTML = pendBanner();
   }, 8000);
 }
 async function loadAccess(){
@@ -276,8 +283,8 @@ async function loadPoll(id){
     sb.from('applications').select('*').eq('poll_id', id).order('created_at')
   ]);
   S.poll = p.data; S.noms = n.data || []; S.cands = (c.data || []).map((x,i) => ({ ...x, number:i+1 })); S.profs = pr.data || []; S.apps = ap.data || [];
-  render(); await loadLive(); loadWho();
-  clearInterval(timer); timer = setInterval(() => { if (!document.hidden && S.poll) { sb.rpc('tick_polls').then(() => {}); loadLive(); loadApps(); loadWho(); } }, 10000);
+  render(); await refreshTab();
+  clearInterval(timer); timer = setInterval(() => { if (!document.hidden && S.poll) { sb.rpc('tick_polls').then(() => {}); refreshTab(); } }, 10000);
 }
 async function loadLive(){
   if (!S.poll) return;
@@ -298,77 +305,128 @@ async function loadLive(){
 }
 
 /* ---------- отрисовка ---------- */
-function render(){
-  const v = $('#view');
-  if (!S.poll) {
-    v.innerHTML = `<div class="top" style="margin-top:-8px"><h1>Конкурсы</h1></div>
-      <form id="newpoll" class="sec"><h3>Новый конкурс</h3>
-        <label for="np-title">Название</label><input id="np-title" maxlength="120" placeholder="Новый год 2027" required>
-        <button class="btn" type="submit">Создать</button></form>
-      ${S.polls.map(p => `<button class="pollbtn" data-act="open" data-id="${p.id}"><b>${esc(p.title)}</b><br><span class="pill">${STATUS[p.status]}</span></button>`).join('') || '<p class="mute">Пока нет ни одного конкурса.</p>'}${accessHTML()}${simHTML()}`;
-    return;
-  }
-  const p = S.poll;
-  v.innerHTML = `
-    <button class="link" data-act="back">← Все конкурсы</button>
-    <h1 style="margin:10px 0 20px">${esc(p.title)}</h1>
+const TABS = [['basic','1. Основное'],['noms','2. Номинации'],['cands','3. Участники'],['apps','4. Заявки'],['run','5. Запуск и итоги']];
+const INTRO = {
+  basic: 'Шаг 1. Название и главные правила конкурса. Остальное можно настроить позже.',
+  noms:  'Шаг 2. Номинация: отдельный вопрос, по которому идёт голосование, например «Самый красивый костюм». У каждой номинации свой победитель и свой приз.',
+  cands: 'Шаг 3. Те, за кого голосуют. Добавьте их заранее или прямо на празднике. Если участники подают заявки сами, этот шаг можно пропустить.',
+  apps:  'Шаг 4. Необязательный шаг: сотрудники смогут сами подавать заявки на участие, а вы их одобряете.',
+  run:   'Шаг 5. Открывайте и закрывайте голосование, следите за ходом и запускайте церемонию.'
+};
 
-    <div class="sec"><h2>Статус</h2>
+function pollCard(p){
+  const nn = S.simNoms.filter(n => n.poll_id === p.id).length, nc = S.candCount[p.id] || 0;
+  return `<button class="pollbtn" data-act="open" data-id="${p.id}"><b>${esc(p.title)}</b><br>
+    <span class="pill">${STATUS[p.status]}</span> <span class="small">номинаций: ${nn} · участников: ${nc}</span></button>`;
+}
+function pendBanner(){
+  const n = S.people.filter(x => !x.is_test && x.kind === 'pending').length;
+  return n ? `<button class="pollbtn" style="border-color:var(--gold);margin-bottom:18px" data-act="openaccess"><b>Ждут допуска: ${n}</b><br><span class="small">Нажмите, чтобы допустить людей на мероприятие</span></button>` : '';
+}
+function listView(){
+  return `<div id="pendbanner">${pendBanner()}</div>
+    <h1 style="margin-bottom:18px">Конкурсы</h1>
+    <form id="newpoll" class="sec"><h2>Новый конкурс</h2>
+      <p class="small">Конкурс сам по себе может иметь несколько номинаций и, значит, будет несколько голосований. Это общее название, которое объединяет под собой по смыслу все голосования вечера или праздника.</p>
+      <label for="np-title">Название конкурса</label><input id="np-title" maxlength="120" placeholder="Новый год 2027" required>
+      <button class="btn" type="submit">Создать</button></form>
+    ${S.polls.length ? `<h2 style="margin:28px 0 12px">Ваши конкурсы</h2>${S.polls.map(pollCard).join('')}` : ''}
+    <h3 style="margin:34px 0 6px;color:var(--mute)">Служебное</h3>
+    <p class="small" style="margin-bottom:10px">Допуск людей: списки сотрудников и гостей, те, кто ждёт подтверждения. Имитация: тестовые аккаунты для репетиции.</p>
+    <div class="row"><button class="btn sm ghost" data-act="openaccess">Допуск людей</button><button class="btn sm ghost" data-act="opensim">Имитация (тесты)</button></div>`;
+}
+const nextBtn = k => { const i = TABS.findIndex(x => x[0] === k); return i < TABS.length - 1 ? `<button class="btn" data-act="tab" data-tab="${TABS[i+1][0]}">Далее: ${TABS[i+1][1].slice(3)} →</button>` : ''; };
+
+function basicTab(){
+  const p = S.poll;
+  return `<form id="settings" class="sec"><h2>Основное</h2>
+      <label for="s-title">Название</label><input id="s-title" value="${esc(p.title)}" maxlength="120" required>
+      <label for="s-desc">Описание</label><textarea id="s-desc">${esc(p.description || '')}</textarea>
+      <label for="s-date">Дата праздника</label><input id="s-date" type="date" value="${esc(p.event_date || '')}">
+      <label for="s-priv">Приватность голосов</label>
+      <select id="s-priv">${Object.entries(PRIV).map(([k,t]) => `<option value="${k}" ${p.privacy===k?'selected':''}>${esc(t)}</option>`).join('')}</select>
+      <p class="small" style="margin-top:6px">Меняется только для новых голосов. Менять режим после начала голосования не стоит.</p>
+      <details style="margin-top:18px"><summary>Расписание: открыть и закрыть автоматически</summary>
+        <label for="s-opens">Открыть автоматически в</label>
+        <input id="s-opens" type="datetime-local" value="${toLocalInput(p.opens_at)}">
+        <label for="s-closes">Закрыть автоматически в</label>
+        <input id="s-closes" type="datetime-local" value="${toLocalInput(p.closes_at)}">
+        <p class="small" style="margin-top:6px">Время ваше, по часам этого устройства. Чтобы конкурс сам открылся, оставьте его черновиком и задайте время открытия. Пустые поля значат «открываю и закрываю вручную». Переключение происходит, как только на сайт кто-то заходит или пытается проголосовать, обычно в пределах нескольких секунд.</p>
+      </details>
+      <details style="margin-top:10px"><summary>Кто может голосовать и участвовать</summary>
+        <label for="s-vote">Кто может голосовать</label>
+        <select id="s-vote"><option value="all" ${p.vote_rule==='all'?'selected':''}>Все допущенные: сотрудники и гости</option><option value="company" ${p.vote_rule==='company'?'selected':''}>Только сотрудники</option></select>
+        <label for="s-apply">Кто может подавать заявку на участие</label>
+        <select id="s-apply"><option value="company" ${p.apply_rule==='company'?'selected':''}>Только сотрудники</option><option value="all" ${p.apply_rule==='all'?'selected':''}>Все допущенные</option></select>
+      </details>
+      <button class="btn" type="submit">Сохранить</button>
+    </form>
+    ${nextBtn('basic')}
+    <details class="sec" style="border-color:rgba(255,106,92,.45);margin-top:28px"><summary>Опасная зона</summary>
+      <p class="small" style="margin:10px 0">Удаление стирает конкурс целиком: номинации, участников, все голоса, итоги и заявки. Отменить это нельзя. Если конкурс прошёл и вы хотите сохранить историю, лучше просто оставьте его закрытым.</p>
+      <button class="btn danger" data-act="delpoll">Удалить конкурс</button></details>`;
+}
+function appsTab(){
+  const p = S.poll;
+  return `<form id="appset" class="sec"><h2>Приём заявок</h2>
+      <label><input type="checkbox" id="s-appopen" ${p.applications_open?'checked':''}>Приём заявок открыт (конкурс станет виден допущенным людям, даже пока он черновик)</label>
+      <label><input type="checkbox" id="s-auto" ${p.auto_approve?'checked':''}>Одобрять заявки автоматически, без моей проверки</label>
+      <button class="btn" type="submit">Сохранить</button></form>
+    <div class="sec"><h2>Присланные заявки</h2><div id="apps">${appsHTML()}</div></div>
+    ${nextBtn('apps')}`;
+}
+function runTab(){
+  const p = S.poll;
+  return `<div class="sec"><h2>Голосование</h2>
       <p class="small" style="margin-bottom:10px">Сейчас: <span class="pill">${STATUS[p.status]}</span></p>
       <div class="row">
         <button class="btn sm ${p.status==='draft'?'on':'ghost'}" data-act="status" data-v="draft">Черновик</button>
         <button class="btn sm ${p.status==='open'?'on':'ghost'}" data-act="status" data-v="open">Открыть голосование</button>
         <button class="btn sm ${p.status==='closed'||p.status==='revealed'?'on':'ghost'}" data-act="status" data-v="closed">Закрыть голосование</button>
       </div>
-      <p class="small" style="margin-top:10px">Черновик гости не видят. После закрытия голосовать уже нельзя. Итоги объявляются в разделе «Живая картина».</p>
+      <p class="small" style="margin-top:10px">Черновик гости не видят. После закрытия голосовать уже нельзя. Итоги объявляются ниже, в «Живой картине».</p>
       ${p.scheduled_open && p.opens_at ? `<p class="small" style="margin-top:6px">⏰ Откроется автоматически: <b>${fmtDT(p.opens_at)}</b></p>` : ''}
       ${p.closes_at && (p.status === 'open' || p.status === 'draft') ? `<p class="small" style="margin-top:6px">⏰ Закроется автоматически: <b>${fmtDT(p.closes_at)}</b></p>` : ''}
     </div>
-
-    <form id="settings" class="sec"><h2>Настройки</h2>
-      <label for="s-title">Название</label><input id="s-title" value="${esc(p.title)}" maxlength="120" required>
-      <label for="s-desc">Описание</label><textarea id="s-desc">${esc(p.description || '')}</textarea>
-      <label for="s-date">Дата праздника</label><input id="s-date" type="date" value="${esc(p.event_date || '')}">
-      <label for="s-priv">Приватность голосов</label>
-      <select id="s-priv">${Object.entries(PRIV).map(([k,t]) => `<option value="${k}" ${p.privacy===k?'selected':''}>${esc(t)}</option>`).join('')}</select>
-      <p class="small" style="margin-top:6px">Меняется только для новых голосов. Уже отданные остаются как были. Менять режим после начала голосования не стоит.</p>
-      <label for="s-opens">Открыть автоматически в (необязательно)</label>
-      <input id="s-opens" type="datetime-local" value="${toLocalInput(p.opens_at)}">
-      <label for="s-closes">Закрыть автоматически в (необязательно)</label>
-      <input id="s-closes" type="datetime-local" value="${toLocalInput(p.closes_at)}">
-      <p class="small" style="margin-top:6px">Время ваше, по часам этого устройства. Чтобы конкурс сам открылся, оставьте его черновиком и задайте время открытия. Пустые поля значат «открываю и закрываю вручную». Переключение происходит, как только на сайт кто-то заходит или пытается проголосовать, обычно в пределах нескольких секунд.</p>
-      <label for="s-vote">Кто может голосовать</label>
-      <select id="s-vote"><option value="all" ${p.vote_rule==='all'?'selected':''}>Все допущенные: сотрудники и гости</option><option value="company" ${p.vote_rule==='company'?'selected':''}>Только сотрудники</option></select>
-      <label for="s-apply">Кто может подавать заявку на участие</label>
-      <select id="s-apply"><option value="company" ${p.apply_rule==='company'?'selected':''}>Только сотрудники</option><option value="all" ${p.apply_rule==='all'?'selected':''}>Все допущенные</option></select>
-      <label><input type="checkbox" id="s-appopen" ${p.applications_open?'checked':''}>Приём заявок на участие открыт (конкурс станет виден допущенным людям, даже пока он черновик)</label>
-      <label><input type="checkbox" id="s-auto" ${p.auto_approve?'checked':''}>Одобрять заявки автоматически, без моей проверки</label>
-      <button class="btn" type="submit">Сохранить</button>
-    </form>
-
-    ${nomsSection()}
-
-    ${candsSection()}
-
-    <div class="sec"><h2>Заявки на участие</h2>
-      <p class="small" style="margin-bottom:10px">Сотрудники подают заявки сами, когда приём открыт (галочка в настройках). Одобренный человек сразу появляется в участниках.</p>
-      <div id="apps">${appsHTML()}</div>
-    </div>
-
     <div class="sec"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Живая картина</h2>
       <button class="btn sm ghost" data-act="refresh">Обновить</button></div>
       <p class="small" style="margin:8px 0 14px">Обновляется каждые 10 секунд. Это видите только вы.</p>
       <p class="small" style="margin:-6px 0 14px"><a class="link" href="ceremony.html?poll=${p.id}" target="_blank" rel="noopener">Открыть экран церемонии для проектора ↗</a> · <a class="link" href="qr.html" target="_blank" rel="noopener">QR-код для гостей ↗</a></p>
       <div id="live"><p class="small">Загрузка…</p></div></div>
-
-    <div class="sec"><h2>Кто ещё не проголосовал</h2>
-      <p class="small" style="margin-bottom:12px">Видите только вы. Обновляется каждые 10 секунд. Сверяется с вашими списками сотрудников и гостей, чтобы было понятно, кому напомнить.</p>
-      <div id="who"><p class="small">Загрузка…</p></div></div>
-
-    <div class="sec" style="border-color:rgba(255,106,92,.45)"><h2>Опасная зона</h2>
-      <p class="small">Удаление стирает конкурс целиком: номинации, участников, все голоса, итоги и заявки. Отменить это нельзя. Если конкурс прошёл и вы хотите сохранить историю, лучше просто оставьте его закрытым.</p>
-      <button class="btn danger" data-act="delpoll">Удалить конкурс</button></div>`;
+    <details class="sec"><summary>Кто ещё не проголосовал</summary>
+      <p class="small" style="margin:10px 0 12px">Видите только вы. Сверяется с вашими списками сотрудников и гостей, чтобы было понятно, кому напомнить.</p>
+      <div id="who"><p class="small">Загрузка…</p></div></details>`;
+}
+function pollView(){
+  const p = S.poll, pend = S.apps.filter(a => a.status === 'pending').length;
+  const badge = { noms: S.noms.length, cands: S.cands.length, apps: pend };
+  const tabs = TABS.map(([k, t]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-act="tab" data-tab="${k}">${t}${badge[k] ? `<span class="cnt">${badge[k]}</span>` : ''}</button>`).join('');
+  const body = S.tab === 'noms' ? nomsSection() + nextBtn('noms')
+    : S.tab === 'cands' ? candsSection() + nextBtn('cands')
+    : S.tab === 'apps' ? appsTab()
+    : S.tab === 'run' ? runTab() : basicTab();
+  return `<button class="link" data-act="back">← Все конкурсы</button>
+    <div class="row" style="justify-content:space-between;margin:10px 0 18px"><h1>${esc(p.title)}</h1><span class="pill">${STATUS[p.status]}</span></div>
+    <div class="tabs">${tabs}</div>
+    <p class="small" style="margin-bottom:16px">${INTRO[S.tab] || INTRO.basic}</p>
+    ${body}`;
+}
+function render(){
+  const v = $('#view');
+  if (!S.poll) {
+    v.innerHTML = S.screen === 'access' ? `<button class="link" data-act="tolist">← К конкурсам</button><div style="height:10px"></div>${accessHTML()}`
+      : S.screen === 'sim' ? `<button class="link" data-act="tolist">← К конкурсам</button><div style="height:10px"></div>${simHTML()}`
+      : listView();
+    return;
+  }
+  v.innerHTML = pollView();
   renderLive();
+}
+// догрузить данные того шага, который сейчас открыт
+async function refreshTab(){
+  if (!S.poll) return;
+  if (S.tab === 'run') { await loadLive(); loadWho(); }
+  else if (S.tab === 'apps') loadApps();
 }
 
 function renderLive(){
@@ -397,7 +455,7 @@ function renderLive(){
 const fmtDT = iso => new Date(iso).toLocaleString('ru-RU', { day:'numeric', month:'long', hour:'2-digit', minute:'2-digit' });
 const toLocalInput = iso => { if (!iso) return ''; const d = new Date(iso), z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`; };
 const fromLocalInput = v => v ? new Date(v).toISOString() : null;
-const rerender = () => { render(); loadWho(); };   // перерисовать страницу конкурса без перезагрузки данных
+const rerender = () => { render(); refreshTab(); };   // перерисовать страницу конкурса без перезагрузки данных
 
 async function resizeImage(file, max = 1000){
   let bmp;
@@ -494,7 +552,7 @@ function accessHTML(){
     : `<div class="item"><span><b>${esc(x.display_name)}</b><br><span class="small">${esc(x.phone)}${listName(x.phone) ? ' · в списке: ' + esc(listName(x.phone)) : ''}</span></span>
        <span class="row"><select class="sm" data-kindsel="${x.id}">${Object.entries(KIND).map(([k,t]) => `<option value="${k}" ${x.kind===k?'selected':''}>${t}</option>`).join('')}</select>
        <button class="btn sm danger" data-act="delperson" data-id="${x.id}">Удалить</button></span></div>`).join('');
-  return `<div class="sec" style="margin-top:34px"><h2>Допуск людей</h2>
+  return `<div class="sec" style="margin-top:14px"><h2>Допуск людей</h2>
     <p class="small">Тип человека определяется по номеру при регистрации. Сотрудники голосуют и подают заявки на участие, гости только голосуют. Тех, кого нет ни в одном списке, вы допускаете вручную ниже. Если имя при регистрации не совпадает с именем в списке («в списке: …»), это повод проверить человека.</p>
     <h3 style="margin-top:16px">Ждут допуска</h3><div id="pending">${pendingHTML()}</div>
     ${block('company', 'Список сотрудников')}${block('guest', 'Список гостей')}
@@ -511,18 +569,20 @@ function appsHTML(){
 
 /* ---------- имитация (тестовые аккаунты и голоса) ---------- */
 async function loadSims(){
-  const [sm, sp, nm] = await Promise.all([
+  const [sm, sp, nm, cd] = await Promise.all([
     sb.from('simulations').select('*').order('created_at'),
     sb.from('sim_people').select('*').order('seq'),
-    sb.from('nominations').select('id,poll_id,title').order('sort_order')
+    sb.from('nominations').select('id,poll_id,title').order('sort_order'),
+    sb.from('candidates').select('poll_id')
   ]);
   S.sims = sm.data || []; S.simPeople = sp.data || []; S.simNoms = nm.data || [];
+  S.candCount = {}; (cd.data || []).forEach(r => S.candCount[r.poll_id] = (S.candCount[r.poll_id] || 0) + 1);
 }
 const pad2 = n => String(n).padStart(2, '0');
 function simHTML(){
   const used = S.simPeople.length, left = Math.max(0, 50 - used);
   const opts = S.polls.map(p => `<option value="${p.id}">${esc(p.title)}</option>`).join('');
-  return `<div class="sec" style="margin-top:34px"><h2>Имитация</h2>
+  return `<div class="sec" style="margin-top:14px"><h2>Имитация</h2>
     <p class="small">Тестовые аккаунты для проверки голосования и церемонии. Занято записей: <b>${used}</b> из 50, свободно: <b>${left}</b>. Все тестовые данные удаляются кнопкой в конце блока.</p>
     <form id="newsim">
       <label for="sim-title">Название имитации</label><input id="sim-title" maxlength="80" placeholder="Репетиция 1" required>
@@ -558,7 +618,11 @@ document.addEventListener('click', async ev => {
   switch (t.dataset.act) {
     case 'logout': return sb.auth.signOut();
     case 'back': return loadPolls();
-    case 'open': return loadPoll(id);
+    case 'open': S.tab = 'basic'; S.editNom = null; S.editCand = null; return loadPoll(id);
+    case 'tab': S.tab = t.dataset.tab; S.editNom = null; S.editCand = null; render(); window.scrollTo(0, 0); await refreshTab(); return;
+    case 'openaccess': S.screen = 'access'; render(); window.scrollTo(0, 0); return;
+    case 'opensim': S.screen = 'sim'; render(); window.scrollTo(0, 0); return;
+    case 'tolist': S.screen = 'list'; render(); window.scrollTo(0, 0); return;
     case 'refresh': return loadPoll(S.poll.id);
     case 'status': {
       if (t.dataset.v === 'open' && (!S.noms.length || !S.cands.length)) return toast('Сначала добавьте номинации и участников.', true);
@@ -657,10 +721,13 @@ document.addEventListener('submit', async ev => {
     const d = await run(sb.from('polls').insert({ title: v('#np-title'), status:'draft', privacy:'organizer', created_by: S.uid }).select().single());
     if (d) return loadPoll(d.id);
   }
+  if (f === 'appset') {
+    if (await run(sb.from('polls').update({ applications_open: $('#s-appopen').checked, auto_approve: $('#s-auto').checked }).eq('id', S.poll.id), 'Сохранено')) return loadPoll(S.poll.id);
+    return;
+  }
   if (f === 'settings') {
     if (await run(sb.from('polls').update({ title: v('#s-title'), description: v('#s-desc') || null, event_date: $('#s-date').value || null,
         privacy: $('#s-priv').value, vote_rule: $('#s-vote').value, apply_rule: $('#s-apply').value,
-        applications_open: $('#s-appopen').checked, auto_approve: $('#s-auto').checked,
         opens_at: fromLocalInput($('#s-opens').value), closes_at: fromLocalInput($('#s-closes').value),
         scheduled_open: !!$('#s-opens').value && S.poll.status === 'draft' }).eq('id', S.poll.id), 'Сохранено')) return loadPoll(S.poll.id);
   }
