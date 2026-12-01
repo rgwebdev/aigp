@@ -91,7 +91,7 @@ input::placeholder{color:#7d6fa0}
 </style>
 </head>
 <body>
-<div class="ver">Page_v.1.013.000</div>
+<div class="ver">Page_v.1.014.000</div>
 <div class="wrap">
 
   <!-- ВХОД / РЕГИСТРАЦИЯ -->
@@ -217,7 +217,7 @@ $('#form').addEventListener('submit', async ev => {
       : await sb.auth.signInWithPassword({ email, password: pin });
     if (error) {
       const m = error.message || '';
-      err.textContent = /already registered/i.test(m) ? 'Этот номер уже зарегистрирован. Перейдите на вкладку «Вход».'
+      err.textContent = /already registered/i.test(m) ? 'Этот номер уже зарегистрирован. Войдите со своим PIN. Если вас отклонили или вы забыли PIN, подойдите к организатору.'
         : /invalid login/i.test(m) ? 'Неверный номер или пароль.'
         : /rate|too many/i.test(m) ? 'Слишком много попыток. Подождите минуту.'
         : 'Не получилось войти: ' + (m || 'неизвестная ошибка');
@@ -252,7 +252,7 @@ async function start(uid){
 function renderLobby(){
   const rej = state.profile && state.profile.kind === 'rejected';
   $('#view').innerHTML = rej
-    ? `<h1>Доступ закрыт</h1><p class="mute" style="margin-top:12px">Организатор не подтвердил ваш номер. Если это ошибка, подойдите к организатору.</p>`
+    ? `<h1>Доступ закрыт</h1><p class="mute" style="margin-top:12px">Организатор не подтвердил ваш номер. Если это ошибка, подойдите к организатору: он сможет вернуть вас в очередь или создать вам доступ заново.</p>`
     : `<h1>Ждём подтверждения</h1><p class="mute" style="margin-top:12px">Вашего номера нет в списках приглашённых. Организатор видит вашу регистрацию и скоро вас допустит. Эта страница обновится сама, ничего нажимать не нужно.</p>`;
 }
 function waitForApproval(){

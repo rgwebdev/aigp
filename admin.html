@@ -63,7 +63,7 @@ details.sec>summary{margin:0}
 </style>
 </head>
 <body>
-<div class="ver">Admin_v.1.017.000</div>
+<div class="ver">Admin_v.1.018.000</div>
 <div class="wrap">
 
   <section id="auth" class="hide">
@@ -711,9 +711,15 @@ function accessHTML(){
     : `<div class="item"><span><b>${esc(x.display_name)}</b><br><span class="small">${esc(x.phone)}${listName(x.phone) ? ' · в списке: ' + esc(listName(x.phone)) : ''}</span></span>
        <span class="row"><select class="sm" data-kindsel="${x.id}">${Object.entries(KIND).map(([k,t]) => `<option value="${k}" ${x.kind===k?'selected':''}>${t}</option>`).join('')}</select>
        <button class="btn sm danger" data-act="delperson" data-id="${x.id}">Удалить</button></span></div>`).join('');
+  const rejected = real.filter(x => x.kind === 'rejected');
+  const rejBlock = rejected.length ? `<details style="margin-top:12px"><summary>Отклонённые (${rejected.length})</summary>
+    ${rejected.map(x => `<div class="item"><span><b>${esc(x.display_name)}</b><br><span class="small">+${esc(x.phone)}</span></span>
+      <span class="row"><button class="btn sm" data-act="setkind" data-id="${x.id}" data-k="pending">Вернуть в очередь</button>
+      <button class="btn sm danger" data-act="delperson" data-id="${x.id}">Удалить</button></span></div>`).join('')}
+    <p class="small" style="margin-top:8px">«Вернуть в очередь»: человек снова окажется среди ждущих допуска и сможет войти со своим прежним PIN. «Удалить»: аккаунт стирается, и человек может зарегистрироваться заново, в том числе с новым PIN.</p></details>` : '';
   return `<div class="sec" style="margin-top:14px"><h2>Допуск людей</h2>
     <p class="small">Тип человека определяется по номеру при регистрации. Сотрудники голосуют и подают заявки на участие, гости только голосуют. Тех, кого нет ни в одном списке, вы допускаете вручную ниже. Если имя при регистрации не совпадает с именем в списке («в списке: …»), это повод проверить человека.</p>
-    <h3 style="margin-top:16px">Ждут допуска</h3><div id="pending">${pendingHTML()}</div>
+    <h3 style="margin-top:16px">Ждут допуска</h3><div id="pending">${pendingHTML()}</div>${rejBlock}
     ${block('company', 'Список сотрудников')}${block('guest', 'Список гостей')}
     <details style="margin-top:18px"><summary>Все зарегистрированные (${real.length})</summary>${rows || '<p class="small">Пока никого.</p>'}${real.length > 150 ? '<p class="small">Показаны первые 150.</p>' : ''}</details></div>`;
 }
