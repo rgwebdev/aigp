@@ -29,6 +29,14 @@ button,input{font:inherit;color:inherit}
 .hide{display:none!important}
 .appcard{border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:34px;background:rgba(255,255,255,.04)}
 .appcard h2{margin-bottom:4px}
+textarea{width:100%;padding:12px 14px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.06);font:inherit;color:inherit;font-size:17px;min-height:100px;resize:vertical}
+.chat{display:flex;flex-direction:column;gap:8px;margin:16px 0;max-height:52vh;overflow-y:auto}
+.bub{max-width:84%;padding:10px 14px;border-radius:14px;white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--line);background:rgba(255,255,255,.05)}
+.bub.me{align-self:flex-end;border-color:var(--gold)}
+.bub.org{align-self:flex-start}
+.bt{display:block;font-size:12px;color:var(--mute);margin-top:4px}
+.badge{display:inline-block;min-width:20px;text-align:center;border-radius:99px;background:var(--coral);color:#2b0505;padding:0 6px;font-size:12px;font-weight:700;margin-left:6px}
+.okmsg{color:var(--ok);font-weight:600;margin-top:16px}
 .prize{margin:6px 0 0;color:var(--gold);font-weight:600}
 .logo{display:block;max-height:64px;max-width:70%;margin-bottom:16px;object-fit:contain}
 
@@ -91,7 +99,7 @@ input::placeholder{color:#7d6fa0}
 </style>
 </head>
 <body>
-<div class="ver">Page_v.1.014.000</div>
+<div class="ver">Page_v.1.015.000</div>
 <div class="wrap">
 
   <!-- ВХОД / РЕГИСТРАЦИЯ -->
@@ -115,12 +123,28 @@ input::placeholder{color:#7d6fa0}
       <button class="btn" id="submit" type="submit">Войти</button>
       <p class="err" id="auth-err" role="alert"></p>
     </form>
+    <button class="link" id="contact-link" type="button" style="margin-top:18px">Не получается войти? Написать организатору</button>
+  </section>
+
+  <!-- СООБЩЕНИЕ ОРГАНИЗАТОРУ БЕЗ ВХОДА -->
+  <section id="contact" class="auth hide">
+    <h1>Сообщение организатору</h1>
+    <p class="lead">Напишите, что случилось: например, вас отклонили или вы забыли PIN. Организатор увидит сообщение и свяжется с вами по указанному номеру. Если вы можете войти в аккаунт, лучше писать оттуда (кнопка «Сообщения»): там вы увидите ответ.</p>
+    <form id="cform" novalidate>
+      <label for="c-name">Как вас зовут</label><input id="c-name" maxlength="80" autocomplete="name">
+      <label for="c-phone">Номер телефона</label><input id="c-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+7 701 123 45 67">
+      <label for="c-body">Сообщение</label><textarea id="c-body" maxlength="1000"></textarea>
+      <button class="btn" type="submit">Отправить организатору</button>
+      <p class="err" id="c-err" role="alert"></p><p class="okmsg" id="c-ok"></p>
+    </form>
+    <button class="link" id="c-back" type="button" style="margin-top:16px">← Назад ко входу</button>
   </section>
 
   <!-- ПРИЛОЖЕНИЕ -->
   <section id="app" class="hide">
     <div class="top">
       <span class="who" id="who"></span>
+      <button class="link" id="msgbtn" type="button">Сообщения<span class="badge hide" id="msgcnt"></span></button>
       <a class="link hide" id="adm" href="admin.html">Админка</a>
       <button class="link" id="logout">Выйти</button>
     </div>
@@ -148,7 +172,7 @@ const SUPABASE_ANON_KEY = 'sb_publishable_w9pOwvbbrqBHAO_YquVNSA__tmKi929';
 
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $ = s => document.querySelector(s);
-const state = { uid:null, myApp:null, profile:null, polls:[], poll:null, noms:[], cands:[], voted:new Set(), results:{} };
+const state = { chat:false, uid:null, myApp:null, profile:null, polls:[], poll:null, noms:[], cands:[], voted:new Set(), results:{} };
 let mode = 'login', channel = null, timer = null, lobbyTimer = null;
 
 const ERR = {
@@ -217,9 +241,9 @@ $('#form').addEventListener('submit', async ev => {
       : await sb.auth.signInWithPassword({ email, password: pin });
     if (error) {
       const m = error.message || '';
-      err.textContent = /already registered/i.test(m) ? 'Этот номер уже зарегистрирован. Войдите со своим PIN. Если вас отклонили или вы забыли PIN, подойдите к организатору.'
-        : /invalid login/i.test(m) ? 'Неверный номер или пароль.'
-        : /rate|too many/i.test(m) ? 'Слишком много попыток. Подождите минуту.'
+      if (/already registered/i.test(m)) err.innerHTML = 'Этот номер уже зарегистрирован. Войдите со своим PIN. Если вас отклонили или вы забыли PIN, отправьте сообщение организатору <a href="#" data-act="contact" class="link" style="display:inline;padding:0">здесь</a>.';
+      else if (/invalid login/i.test(m)) err.innerHTML = 'Неверный номер или пароль. Забыли PIN? Отправьте сообщение организатору <a href="#" data-act="contact" class="link" style="display:inline;padding:0">здесь</a>.';
+      else err.textContent = /rate|too many/i.test(m) ? 'Слишком много попыток. Подождите минуту.'
         : 'Не получилось войти: ' + (m || 'неизвестная ошибка');
     } else if (!data.session) {
       err.textContent = 'Регистрация прошла, но вход не выполнен. Попробуйте войти.';
@@ -244,21 +268,23 @@ async function loadProfile(){
 }
 async function start(uid){
   state.uid = uid;
-  $('#auth').classList.add('hide'); $('#app').classList.remove('hide');
-  await loadProfile();
+  $('#auth').classList.add('hide'); $('#contact').classList.add('hide'); $('#app').classList.remove('hide');
+  await loadProfile(); updateMsgBadge();
   if (!approved()) return waitForApproval();
   await enter();
 }
 function renderLobby(){
+  if (state.chat) return;
   const rej = state.profile && state.profile.kind === 'rejected';
   $('#view').innerHTML = rej
-    ? `<h1>Доступ закрыт</h1><p class="mute" style="margin-top:12px">Организатор не подтвердил ваш номер. Если это ошибка, подойдите к организатору: он сможет вернуть вас в очередь или создать вам доступ заново.</p>`
-    : `<h1>Ждём подтверждения</h1><p class="mute" style="margin-top:12px">Вашего номера нет в списках приглашённых. Организатор видит вашу регистрацию и скоро вас допустит. Эта страница обновится сама, ничего нажимать не нужно.</p>`;
+    ? `<h1>Доступ закрыт</h1><p class="mute" style="margin-top:12px">Организатор не подтвердил ваш номер. Если это ошибка, напишите организатору: он сможет вернуть вас в очередь или создать вам доступ заново.</p><button class="btn" data-act="chat">Написать организатору</button>`
+    : `<h1>Ждём подтверждения</h1><p class="mute" style="margin-top:12px">Вашего номера нет в списках приглашённых. Организатор видит вашу регистрацию и скоро вас допустит. Эта страница обновится сама, ничего нажимать не нужно. Если что-то не так, можно написать организатору.</p><button class="btn" data-act="chat">Написать организатору</button>`;
 }
 function waitForApproval(){
   renderLobby();
   clearInterval(lobbyTimer);
   lobbyTimer = setInterval(async () => {
+    updateMsgBadge(); if (state.chat) loadMsgs();
     await loadProfile();
     if (approved()) { clearInterval(lobbyTimer); await enter(); } else renderLobby();
   }, 6000);
@@ -271,8 +297,9 @@ async function enter(){
   channel = sb.channel('reveals')
     .on('postgres_changes', { event:'*', schema:'public', table:'nomination_reveals' }, () => refresh())
     .on('postgres_changes', { event:'*', schema:'public', table:'ceremony' }, p => onCeremony(p.new))
+    .on('postgres_changes', { event:'INSERT', schema:'public', table:'support_messages' }, () => { updateMsgBadge(); if (state.chat) loadMsgs(); })
     .subscribe();
-  timer = setInterval(() => { if (!document.hidden) refresh(); }, 20000);
+  timer = setInterval(() => { if (!document.hidden) { refresh(); updateMsgBadge(); if (state.chat) loadMsgs(); } }, 20000);
 }
 let lastRun = null;
 async function onCeremony(r){
@@ -292,12 +319,12 @@ async function onCeremony(r){
   });
 }
 function stop(){
-  entered = false; applyTheme(null);
+  entered = false; state.chat = false; applyTheme(null);
   if (window.Ceremony) Ceremony.stop();
   state.uid = null; state.poll = null;
   if (channel) { sb.removeChannel(channel); channel = null; }
   clearInterval(timer); clearInterval(lobbyTimer);
-  $('#app').classList.add('hide'); $('#auth').classList.remove('hide');
+  $('#app').classList.add('hide'); $('#contact').classList.add('hide'); $('#auth').classList.remove('hide');
 }
 
 async function loadPolls(){
@@ -369,6 +396,7 @@ function applyTheme(p){
   else { r.removeProperty('--night'); r.removeProperty('--plum'); }
 }
 function render(){
+  if (state.chat) return;   // пока открыта переписка, страницу не перерисовываем
   const v = $('#view');
   applyTheme(state.poll);
   if (!state.poll) {
@@ -454,6 +482,73 @@ $('#m-ok').onclick = async () => {
   $('#modal').classList.add('hide'); pending = null; render();
 };
 
+/* ---------- переписка с организатором ---------- */
+const fmtMsgTime = iso => new Date(iso).toLocaleString('ru-RU', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' });
+async function updateMsgBadge(){
+  if (!state.uid) return;
+  const { count } = await sb.from('support_messages').select('id', { count:'exact', head:true }).eq('from_admin', true).eq('read_by_user', false);
+  const el = $('#msgcnt'); if (!el) return;
+  const n = state.chat ? 0 : (count || 0);
+  el.textContent = n || ''; el.classList.toggle('hide', !n);
+}
+const bubblesHTML = msgs => msgs.map(m => `<div class="bub ${m.from_admin ? 'org' : 'me'}">${esc(m.body)}<span class="bt">${m.from_admin ? 'Организатор · ' : ''}${fmtMsgTime(m.created_at)}</span></div>`).join('')
+  || '<p class="mute">Сообщений пока нет. Напишите организатору первым.</p>';
+async function loadMsgs(){
+  const { data } = await sb.from('support_messages').select('id,body,from_admin,created_at').eq('profile_id', state.uid).order('created_at');
+  const log = $('#chatlog'); if (!log) return;
+  const near = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  log.innerHTML = bubblesHTML(data || []);
+  if (near) log.scrollTop = log.scrollHeight;
+  if ((data || []).some(m => m.from_admin)) { await sb.rpc('support_mark_read'); updateMsgBadge(); }
+}
+function openChat(){
+  state.chat = true; updateMsgBadge();
+  $('#view').innerHTML = `<button class="link" id="chatback" type="button">← Назад</button>
+    <h1 style="margin:10px 0 8px">Сообщения организатору</h1>
+    <p class="mute">Напишите вопрос, ответ появится здесь. Отправленные сообщения изменить нельзя.</p>
+    <div class="chat" id="chatlog"></div>
+    <form id="msgform"><textarea id="msg-body" maxlength="1000" placeholder="Ваше сообщение"></textarea>
+      <button class="btn" type="submit">Отправить</button><p class="err" id="msg-err" role="alert"></p></form>`;
+  loadMsgs().then(() => { const l = $('#chatlog'); if (l) l.scrollTop = l.scrollHeight; });
+}
+function closeChat(){ state.chat = false; if (approved()) render(); else renderLobby(); updateMsgBadge(); }
+$('#msgbtn').onclick = openChat;
+document.addEventListener('click', ev => {
+  if (ev.target.id === 'chatback') closeChat();
+  else if (ev.target.closest && ev.target.closest('[data-act="chat"]')) openChat();
+});
+document.addEventListener('submit', async ev => {
+  if (ev.target.id !== 'msgform') return;
+  ev.preventDefault();
+  const err = $('#msg-err'); err.textContent = '';
+  const body = $('#msg-body').value.trim(); if (!body) return;
+  const { error } = await sb.rpc('send_support_message', { p_body: body });
+  if (error) { err.textContent = error.message || 'Не получилось отправить.'; return; }
+  $('#msg-body').value = ''; await loadMsgs(); const l = $('#chatlog'); if (l) l.scrollTop = l.scrollHeight;
+});
+
+/* ---------- сообщение организатору без входа в аккаунт ---------- */
+function showContact(){
+  $('#c-name').value = $('#name').value; $('#c-phone').value = $('#phone').value;
+  $('#c-err').textContent = ''; $('#c-ok').textContent = '';
+  $('#auth').classList.add('hide'); $('#contact').classList.remove('hide');
+}
+$('#contact-link').onclick = showContact;
+$('#c-back').onclick = () => { $('#contact').classList.add('hide'); $('#auth').classList.remove('hide'); };
+$('#auth').addEventListener('click', ev => { const a = ev.target.closest('[data-act="contact"]'); if (a) { ev.preventDefault(); showContact(); } });
+$('#cform').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const err = $('#c-err'), ok = $('#c-ok'); err.textContent = ''; ok.textContent = '';
+  const phone = normPhone($('#c-phone').value), name = $('#c-name').value.trim(), body = $('#c-body').value.trim();
+  if (!name) return err.textContent = 'Напишите, как вас зовут.';
+  if (!/^\d{11,15}$/.test(phone)) return err.textContent = 'Проверьте номер телефона.';
+  if (!body) return err.textContent = 'Напишите сообщение.';
+  const { error } = await sb.rpc('send_support_message', { p_body: body, p_name: name, p_phone: phone });
+  if (error) { err.textContent = error.message || 'Не получилось отправить.'; return; }
+  $('#c-body').value = '';
+  ok.textContent = `Сообщение отправлено. Организатор свяжется с вами по номеру +${phone}. Если вам удастся войти в аккаунт, ответ появится и там, в разделе «Сообщения».`;
+});
+
 /* ---------- заявка на участие ---------- */
 document.addEventListener('submit', async ev => {
   if (ev.target.id !== 'appform') return;
@@ -469,6 +564,7 @@ let lastWake = 0;
 function onWake(){
   if (document.hidden || !state.uid) return;
   const now = Date.now(); if (now - lastWake < 1500) return; lastWake = now;   // visibilitychange и focus приходят парой
+  updateMsgBadge(); if (state.chat) loadMsgs();
   if (!approved()) {
     loadProfile().then(() => { if (approved()) { clearInterval(lobbyTimer); enter(); } else renderLobby(); });
     return;

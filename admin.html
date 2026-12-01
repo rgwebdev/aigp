@@ -59,11 +59,16 @@ select.sm{width:auto;padding:6px 8px;font-size:14px}
 .cnt{display:inline-block;min-width:20px;text-align:center;border-radius:99px;background:rgba(0,0,0,.28);padding:0 6px;font-size:12px;margin-left:4px;color:var(--ivory)}
 .tab.on .cnt{background:rgba(0,0,0,.18);color:#2a1500}
 details.sec>summary{margin:0}
+.chat{display:flex;flex-direction:column;gap:8px;margin:14px 0;max-height:55vh;overflow-y:auto}
+.bub{max-width:84%;padding:10px 14px;border-radius:14px;white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--line);background:rgba(255,255,255,.05)}
+.bub.me{align-self:flex-end;border-color:var(--gold)}
+.bub.org{align-self:flex-start}
+.bt{display:block;font-size:12px;color:var(--mute);margin-top:4px}
 .pollbtn{width:100%;text-align:left;cursor:pointer;background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px}
 </style>
 </head>
 <body>
-<div class="ver">Admin_v.1.018.000</div>
+<div class="ver">Admin_v.1.019.000</div>
 <div class="wrap">
 
   <section id="auth" class="hide">
@@ -104,7 +109,7 @@ const SUPABASE_ANON_KEY = 'sb_publishable_w9pOwvbbrqBHAO_YquVNSA__tmKi929';
 
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $ = s => document.querySelector(s);
-const S = { uid:null, imp:null, lib:[], screen:'list', tab:'basic', candCount:{}, editNom:null, editCand:null, who:{people:[],lists:[],receipts:[]}, whoNom:'', people:[], lists:[], apps:[], sims:[], simPeople:[], simNoms:[], polls:[], poll:null, noms:[], cands:[], profs:[], revealed:new Set(), counts:{}, results:{}, ballots:{}, showB:new Set(), allow:0 };
+const S = { uid:null, msgs:[], msgUnread:0, thread:null, imp:null, lib:[], screen:'list', tab:'basic', candCount:{}, editNom:null, editCand:null, who:{people:[],lists:[],receipts:[]}, whoNom:'', people:[], lists:[], apps:[], sims:[], simPeople:[], simNoms:[], polls:[], poll:null, noms:[], cands:[], profs:[], revealed:new Set(), counts:{}, results:{}, ballots:{}, showB:new Set(), allow:0 };
 const STATUS = { draft:'Черновик', open:'Голосование идёт', closed:'Закрыто', revealed:'Итоги объявлены' };
 const PRIV = { open:'Открытое: после итогов все видят, кто за кого', organizer:'Закрытое: кто за кого видит только админ', anonymous:'Анонимное: связь голоса с человеком не хранится' };
 let timer = null;
@@ -221,14 +226,17 @@ async function loadPolls(){
     if (document.hidden || S.poll) return;
     await loadAccess(); const el = $('#pending'); if (el) el.innerHTML = pendingHTML();
     const b = $('#pendbanner'); if (b) b.innerHTML = pendBanner();
+    const mb = $('#msgbanner'); if (mb) mb.innerHTML = msgBanner();
+    if (S.screen === 'inbox') await refreshInbox();
   }, 8000);
 }
 async function loadAccess(){
-  const [pf, pl] = await Promise.all([
+  const [pf, pl, un] = await Promise.all([
     sb.from('profiles').select('id,display_name,phone,kind,is_admin,is_test,created_at').order('created_at', { ascending:false }),
-    sb.from('people_lists').select('phone,kind,full_name')
+    sb.from('people_lists').select('phone,kind,full_name'),
+    sb.from('support_messages').select('id', { count: 'exact', head: true }).eq('from_admin', false).eq('read_by_admin', false)
   ]);
-  S.people = pf.data || []; S.lists = pl.data || [];
+  S.people = pf.data || []; S.lists = pl.data || []; S.msgUnread = un.count || 0;
 }
 // Постраничная загрузка (сервер отдаёт не больше 1000 строк за раз)
 async function fetchAll(make){
@@ -352,7 +360,7 @@ function pendBanner(){
   return n ? `<button class="pollbtn" style="border-color:var(--gold);margin-bottom:18px" data-act="openaccess"><b>Ждут допуска: ${n}</b><br><span class="small">Нажмите, чтобы допустить людей на мероприятие</span></button>` : '';
 }
 function listView(){
-  return `<div id="pendbanner">${pendBanner()}</div>
+  return `<div id="pendbanner">${pendBanner()}</div><div id="msgbanner">${msgBanner()}</div>
     <h1 style="margin-bottom:18px">Конкурсы</h1>
     <form id="newpoll" class="sec"><h2>Новый конкурс</h2>
       <p class="small">Конкурс сам по себе может иметь несколько номинаций и, значит, будет несколько голосований. Это общее название, которое объединяет под собой по смыслу все голосования вечера или праздника.</p>
@@ -360,8 +368,8 @@ function listView(){
       <button class="btn" type="submit">Создать</button></form>
     ${S.polls.length ? `<h2 style="margin:28px 0 12px">Ваши конкурсы</h2>${S.polls.map(pollCard).join('')}` : ''}
     <h3 style="margin:34px 0 6px;color:var(--mute)">Служебное</h3>
-    <p class="small" style="margin-bottom:10px">Допуск людей: списки сотрудников и гостей, те, кто ждёт подтверждения. Имитация: тестовые аккаунты для репетиции.</p>
-    <div class="row"><button class="btn sm ghost" data-act="openaccess">Допуск людей</button><button class="btn sm ghost" data-act="opensim">Имитация (тесты)</button></div>`;
+    <p class="small" style="margin-bottom:10px">Допуск людей: списки сотрудников и гостей, те, кто ждёт подтверждения. Сообщения: вопросы людей организатору. Имитация: тестовые аккаунты для репетиции.</p>
+    <div class="row"><button class="btn sm ghost" data-act="openaccess">Допуск людей</button><button class="btn sm ghost" data-act="openinbox">Сообщения${S.msgUnread ? `<span class="cnt">${S.msgUnread}</span>` : ''}</button><button class="btn sm ghost" data-act="opensim">Имитация (тесты)</button></div>`;
 }
 const nextBtn = k => { const i = TABS.findIndex(x => x[0] === k); return i < TABS.length - 1 ? `<button class="btn" data-act="tab" data-tab="${TABS[i+1][0]}">Далее: ${TABS[i+1][1].slice(3)} →</button>` : ''; };
 
@@ -444,6 +452,7 @@ function render(){
   if (!S.poll) {
     v.innerHTML = S.screen === 'access' ? `<button class="link" data-act="tolist">← К конкурсам</button><div style="height:10px"></div>${accessHTML()}`
       : S.screen === 'sim' ? `<button class="link" data-act="tolist">← К конкурсам</button><div style="height:10px"></div>${simHTML()}`
+      : S.screen === 'inbox' ? inboxHTML()
       : listView();
     return;
   }
@@ -683,6 +692,67 @@ function importPanel(){
       <button class="btn ghost" data-act="impclose">Закрыть импорт</button></div>${lib}</div>`;
 }
 
+/* ---------- сообщения людей организатору ---------- */
+async function loadMsgs(){
+  S.msgs = await fetchAll(() => sb.from('support_messages').select('*').order('created_at').order('id'));
+  S.msgUnread = S.msgs.filter(m => !m.from_admin && !m.read_by_admin).length;
+}
+function msgBanner(){
+  return S.msgUnread ? `<button class="pollbtn" style="border-color:var(--gold);margin-bottom:18px" data-act="openinbox"><b>Новые сообщения: ${S.msgUnread}</b><br><span class="small">Нажмите, чтобы прочитать и ответить</span></button>` : '';
+}
+function threads(){
+  const map = new Map();
+  S.msgs.forEach(m => {
+    const t = map.get(m.phone) || { phone: m.phone, name: null, msgs: [], unread: 0 };
+    t.msgs.push(m); if (!m.from_admin && m.contact_name) t.name = m.contact_name;
+    if (!m.from_admin && !m.read_by_admin) t.unread++;
+    map.set(m.phone, t);
+  });
+  return [...map.values()].sort((a, b) => new Date(b.msgs[b.msgs.length - 1].created_at) - new Date(a.msgs[a.msgs.length - 1].created_at));
+}
+const msgTime = iso => new Date(iso).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const bubblesHTML = msgs => msgs.map(m => `<div class="bub ${m.from_admin ? 'me' : 'org'}">${esc(m.body)}<span class="bt">${m.from_admin ? 'Вы · ' : ''}${msgTime(m.created_at)}</span></div>`).join('') || '<p class="small">Сообщений нет.</p>';
+function inboxList(ts){
+  return ts.map(t => {
+    const last = t.msgs[t.msgs.length - 1], acc = S.people.find(x => x.phone === t.phone);
+    return `<button class="pollbtn" data-act="thread" data-phone="${t.phone}"><b>${esc(acc ? acc.display_name : (t.name || 'Без аккаунта'))}</b>${t.unread ? `<span class="cnt">${t.unread}</span>` : ''}<br>
+      <span class="small">+${t.phone} · ${acc ? (acc.is_admin ? 'админ' : (KIND[acc.kind] || acc.kind)) : 'нет аккаунта'}</span><br>
+      <span class="small">${last.from_admin ? 'Вы: ' : ''}${esc(last.body.slice(0, 90))}</span></button>`;
+  }).join('') || '<p class="small">Сообщений пока нет.</p>';
+}
+function threadHTML(){
+  const t = threads().find(x => x.phone === S.thread) || { name: null, msgs: [] };
+  const acc = S.people.find(x => x.phone === S.thread);
+  const actions = acc && !acc.is_admin && !acc.is_test ? `<div class="row" style="margin:8px 0 6px">
+      <button class="btn sm" data-act="setkind" data-id="${acc.id}" data-k="company">Сотрудник</button>
+      <button class="btn sm ghost" data-act="setkind" data-id="${acc.id}" data-k="guest">Гость</button>
+      <button class="btn sm ghost" data-act="setkind" data-id="${acc.id}" data-k="pending">Вернуть в очередь</button>
+      <button class="btn sm danger" data-act="delperson" data-id="${acc.id}">Удалить аккаунт</button></div>
+      <p class="small">Быстрые действия с аккаунтом. «Удалить аккаунт» даёт человеку зарегистрироваться заново, например, с новым PIN.</p>` : '';
+  return `<button class="link" data-act="threadback">← Все сообщения</button>
+    <h1 style="margin:10px 0 4px">${esc(acc ? acc.display_name : (t.name || 'Без аккаунта'))}</h1>
+    <p class="small">+${S.thread} · ${acc ? (acc.is_admin ? 'админ' : (KIND[acc.kind] || acc.kind)) : 'нет аккаунта: писал(а) без входа, ответ в приложении не придёт, свяжитесь по номеру'}</p>${actions}
+    <div class="chat" id="tlog">${bubblesHTML(t.msgs)}</div>
+    <form id="reply"><textarea id="r-body" maxlength="1000" placeholder="Ответ"></textarea><button class="btn" type="submit">Отправить ответ</button></form>`;
+}
+function inboxHTML(){
+  if (S.thread) return threadHTML();
+  return `<button class="link" data-act="tolist">← К конкурсам</button><h1 style="margin:10px 0 6px">Сообщения</h1>
+    <p class="small" style="margin-bottom:14px">Вопросы людей организатору. Ответ человек видит в своём аккаунте, в разделе «Сообщения». Если человек писал без входа (например, забыл PIN), в приложении ответ ему не придёт: свяжитесь с ним по номеру. Сообщения изменить и удалить нельзя.</p>
+    <div id="inbox-list">${inboxList(threads())}</div>`;
+}
+const scrollTlog = () => { const l = $('#tlog'); if (l) l.scrollTop = l.scrollHeight; };
+async function refreshInbox(){
+  await loadMsgs();
+  if (S.thread) {
+    const log = $('#tlog'); if (!log) return;
+    const near = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+    log.innerHTML = bubblesHTML((threads().find(x => x.phone === S.thread) || { msgs: [] }).msgs);
+    if (near) log.scrollTop = log.scrollHeight;
+    if (S.msgs.some(m => m.phone === S.thread && !m.from_admin && !m.read_by_admin)) { await sb.rpc('support_admin_read', { p_phone: S.thread }); await loadMsgs(); }
+  } else { const l = $('#inbox-list'); if (l) l.innerHTML = inboxList(threads()); }
+}
+
 /* ---------- допуск людей: списки, лобби, типы ---------- */
 const KIND = { company:'Сотрудник', guest:'Гость', pending:'Ждёт допуска', rejected:'Отклонён' };
 function pendingHTML(){
@@ -787,7 +857,7 @@ document.addEventListener('click', async ev => {
     case 'tab': S.imp = null; S.tab = t.dataset.tab; S.editNom = null; S.editCand = null; render(); window.scrollTo(0, 0); await refreshTab(); return;
     case 'openaccess': S.screen = 'access'; render(); window.scrollTo(0, 0); return;
     case 'opensim': S.screen = 'sim'; render(); window.scrollTo(0, 0); return;
-    case 'tolist': S.screen = 'list'; render(); window.scrollTo(0, 0); return;
+    case 'tolist': S.thread = null; S.screen = 'list'; render(); window.scrollTo(0, 0); return;
     case 'refresh': return loadPoll(S.poll.id);
     case 'status': {
       if (t.dataset.v === 'open' && (!S.noms.length || !S.cands.length)) return toast('Сначала добавьте номинации и участников.', true);
@@ -859,6 +929,9 @@ document.addEventListener('click', async ev => {
     }
     case 'libtemplate': libTemplate(); return;
     case 'logoclear': $('#b-logo').value = ''; $('#b-logo-info').textContent = 'Логотип будет убран после сохранения.'; brandPreview(); return;
+    case 'openinbox': S.screen = 'inbox'; S.thread = null; await Promise.all([loadMsgs(), loadAccess()]); render(); window.scrollTo(0, 0); return;
+    case 'thread': S.thread = t.dataset.phone; await sb.rpc('support_admin_read', { p_phone: S.thread }); await Promise.all([loadMsgs(), loadAccess()]); render(); window.scrollTo(0, 0); scrollTlog(); return;
+    case 'threadback': S.thread = null; await loadMsgs(); render(); return;
     case 'setkind': if (await run(sb.rpc('set_kind', { p_profile: id, p_kind: t.dataset.k }))) { await loadAccess(); render(); } return;
     case 'clearlist': if (confirm('Очистить этот список? Уже допущенные люди останутся допущенными.') && await run(sb.rpc('clear_people_list', { p_kind: t.dataset.kind }), 'Список очищен')) { await loadAccess(); render(); } return;
     case 'delperson': if (confirm('Удалить этот аккаунт вместе с голосами и участием? Человек сможет зарегистрироваться заново.') && await run(sb.rpc('delete_person', { p_profile: id }), 'Аккаунт удалён')) { await loadAccess(); render(); } return;
@@ -915,6 +988,11 @@ document.addEventListener('submit', async ev => {
   if (f === 'newpoll') {
     const d = await run(sb.from('polls').insert({ title: v('#np-title'), status:'draft', privacy:'organizer', created_by: S.uid }).select().single());
     if (d) return loadPoll(d.id);
+  }
+  if (f === 'reply') {
+    const body = v('#r-body'); if (!body) return;
+    if (await run(sb.rpc('reply_support', { p_phone: S.thread, p_body: body }), 'Ответ отправлен')) { await loadMsgs(); render(); scrollTlog(); }
+    return;
   }
   if (f === 'brand') {
     const def = $('#b-default').checked;
