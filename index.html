@@ -616,7 +616,7 @@ function openSurveyForm(id){
     <form id="svform" novalidate>
       ${opts.map(o => `<label class="svopt"><input class="sv-opt" type="${s.multiple ? 'checkbox' : 'radio'}" name="svopt" value="${o.id}"><span>${esc(o.text)}</span></label>`).join('')}
       ${s.allow_custom ? `<label for="sv-custom" style="margin-top:14px">${esc(s.custom_label || (opts.length ? 'Свой вариант' : 'Ваш ответ'))}</label><textarea id="sv-custom" maxlength="500"></textarea>` : ''}
-      <p class="mute" style="font-size:14px;margin-top:14px">Организатор видит ваш ответ, время его отправки и ход заполнения, включая промежуточные и стёртые варианты текста. После отправки ответ изменить нельзя.</p>
+      <p class="mute" style="font-size:14px;margin-top:14px">После отправки ответ изменить нельзя.</p>
       <button class="btn" id="sv-submit" type="submit">Отправить ответ</button><p class="err" id="sv-err" role="alert"></p>
     </form>`;
 }
