@@ -64,11 +64,17 @@ details.sec>summary{margin:0}
 .bub.me{align-self:flex-end;border-color:var(--gold)}
 .bub.org{align-self:flex-start}
 .bt{display:block;font-size:12px;color:var(--mute);margin-top:4px}
+.svc{margin-top:34px;padding:18px;border-radius:14px;background:rgba(200,200,212,.07);border:1px solid rgba(200,200,212,.22)}
+.svc h3{margin:0 0 12px;color:#dcd9e4}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
+.tile{text-align:left;cursor:pointer;background:rgba(255,255,255,.04);border:1px solid rgba(200,200,212,.2);border-radius:12px;padding:12px 14px;color:var(--ivory);font:inherit;display:flex;flex-direction:column;gap:3px}
+.tile>span{font-size:13px;color:var(--mute)}
+.tile:hover{border-color:var(--gold)}
 .pollbtn{width:100%;text-align:left;cursor:pointer;background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px}
 </style>
 </head>
 <body>
-<div class="ver">Admin_v.1.020.000</div>
+<div class="ver">Admin_v.1.021.000</div>
 <div class="wrap">
 
   <section id="auth" class="hide">
@@ -109,7 +115,7 @@ const SUPABASE_ANON_KEY = 'sb_publishable_w9pOwvbbrqBHAO_YquVNSA__tmKi929';
 
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $ = s => document.querySelector(s);
-const S = { uid:null, svs:[], svCnt:{}, sv:null, svTab:'edit', svOpts:[], svRecips:[], svResp:[], svEv:[], svSel:new Set(), svKind:'', svQ:'', msgs:[], msgUnread:0, thread:null, imp:null, lib:[], screen:'list', tab:'basic', candCount:{}, editNom:null, editCand:null, who:{people:[],lists:[],receipts:[]}, whoNom:'', people:[], lists:[], apps:[], sims:[], simPeople:[], simNoms:[], polls:[], poll:null, noms:[], cands:[], profs:[], revealed:new Set(), counts:{}, results:{}, ballots:{}, showB:new Set(), allow:0 };
+const S = { uid:null, ppl:[], pplQ:'', pplKind:'', svs:[], svCnt:{}, sv:null, svTab:'edit', svOpts:[], svRecips:[], svResp:[], svEv:[], svSel:new Set(), svKind:'', svQ:'', msgs:[], msgUnread:0, thread:null, imp:null, lib:[], screen:'list', tab:'basic', candCount:{}, editNom:null, editCand:null, who:{people:[],lists:[],receipts:[]}, whoNom:'', people:[], lists:[], apps:[], sims:[], simPeople:[], simNoms:[], polls:[], poll:null, noms:[], cands:[], profs:[], revealed:new Set(), counts:{}, results:{}, ballots:{}, showB:new Set(), allow:0 };
 const STATUS = { draft:'Черновик', open:'Голосование идёт', closed:'Закрыто', revealed:'Итоги объявлены' };
 const PRIV = { open:'Открытое: после итогов все видят, кто за кого', organizer:'Закрытое: кто за кого видит только админ', anonymous:'Анонимное: связь голоса с человеком не хранится' };
 let timer = null;
@@ -140,6 +146,7 @@ document.addEventListener('change', async ev => {
     t.checked ? S.svSel.add(t.dataset.id) : S.svSel.delete(t.dataset.id);
     const c = $('#sv-count'); if (c) c.textContent = S.svSel.size; return;
   }
+  if (t.id === 'ppl-kind') { S.pplKind = t.value; $('#ppl-list').innerHTML = pplListHTML(); return; }
   if (t.id === 'sv-kind') { S.svKind = t.value; $('#sv-list').innerHTML = svListHTML(); return; }
   if (t.dataset && t.dataset.logo) {   // загрузка логотипа конкурса
     const file = t.files[0]; if (!file) return;
@@ -372,9 +379,14 @@ function listView(){
       <label for="np-title">Название конкурса</label><input id="np-title" maxlength="120" placeholder="Новый год 2027" required>
       <button class="btn" type="submit">Создать</button></form>
     ${S.polls.length ? `<h2 style="margin:28px 0 12px">Ваши конкурсы</h2>${S.polls.map(pollCard).join('')}` : ''}
-    <h3 style="margin:34px 0 6px;color:var(--mute)">Служебное</h3>
-    <p class="small" style="margin-bottom:10px">Допуск людей: списки сотрудников и гостей, те, кто ждёт подтверждения. Сообщения: вопросы людей организатору. Опросы: рассылка вопросов людям и разбор ответов. Имитация: тестовые аккаунты для репетиции.</p>
-    <div class="row"><button class="btn sm ghost" data-act="openaccess">Допуск людей</button><button class="btn sm ghost" data-act="openinbox">Сообщения${S.msgUnread ? `<span class="cnt">${S.msgUnread}</span>` : ''}</button><button class="btn sm ghost" data-act="opensurveys">Опросы</button><button class="btn sm ghost" data-act="opensim">Имитация (тесты)</button></div>`;
+    <div class="svc"><h3>Служебное</h3>
+      <div class="tiles">
+        <button class="tile" data-act="openaccess"><b>Допуск людей</b><span>Списки сотрудников и гостей, ожидающие допуска</span></button>
+        <button class="tile" data-act="openpeople"><b>База людей</b><span>Все аккаунты и сброс пароля</span></button>
+        <button class="tile" data-act="openinbox"><b>Сообщения${S.msgUnread ? `<span class="cnt">${S.msgUnread}</span>` : ''}</b><span>Вопросы людей организатору</span></button>
+        <button class="tile" data-act="opensurveys"><b>Опросы</b><span>Рассылки и разбор ответов</span></button>
+        <button class="tile" data-act="opensim"><b>Имитация</b><span>Тестовые аккаунты для репетиции</span></button>
+      </div></div>`;
 }
 const nextBtn = k => { const i = TABS.findIndex(x => x[0] === k); return i < TABS.length - 1 ? `<button class="btn" data-act="tab" data-tab="${TABS[i+1][0]}">Далее: ${TABS[i+1][1].slice(3)} →</button>` : ''; };
 
@@ -458,6 +470,7 @@ function render(){
     v.innerHTML = S.screen === 'access' ? `<button class="link" data-act="tolist">← К конкурсам</button><div style="height:10px"></div>${accessHTML()}`
       : S.screen === 'sim' ? `<button class="link" data-act="tolist">← К конкурсам</button><div style="height:10px"></div>${simHTML()}`
       : S.screen === 'inbox' ? inboxHTML()
+      : S.screen === 'people' ? peopleHTML()
       : S.screen === 'surveys' ? surveysHTML()
       : S.screen === 'survey' ? surveyView()
       : listView();
@@ -758,6 +771,33 @@ async function refreshInbox(){
     if (near) log.scrollTop = log.scrollHeight;
     if (S.msgs.some(m => m.phone === S.thread && !m.from_admin && !m.read_by_admin)) { await sb.rpc('support_admin_read', { p_phone: S.thread }); await loadMsgs(); }
   } else { const l = $('#inbox-list'); if (l) l.innerHTML = inboxList(threads()); }
+}
+
+/* ---------- база людей: все аккаунты и сброс пароля ---------- */
+const fmtDay = iso => new Date(iso).toLocaleDateString('ru-RU');
+async function loadPeopleBase(){ const { data } = await sb.rpc('admin_people'); S.ppl = data || []; }
+function pplRows(){
+  const q = (S.pplQ || '').trim().toLowerCase(), k = S.pplKind;
+  return S.ppl.filter(x => (!k || (k === 'admin' ? x.is_admin : k === 'test' ? x.is_test : (!x.is_admin && !x.is_test && x.kind === k)))
+    && (!q || (x.display_name + ' ' + x.phone).toLowerCase().includes(q)));
+}
+function pplListHTML(){
+  const rows = pplRows(), CAP = 300;
+  return `<p class="small" style="margin-bottom:8px">Показано: ${rows.length} из ${S.ppl.length}</p>` + (rows.slice(0, CAP).map(x => `<div class="item"><span>
+      <b>${esc(x.display_name)}</b> ${x.is_admin ? '<span class="pill">админ</span>' : x.is_test ? '<span class="pill">TEST</span>' : `<span class="pill">${KIND[x.kind] || x.kind}</span>`}${x.must_change_pwd ? ' <span class="pill" style="color:var(--coral);border-color:var(--coral)">временный пароль</span>' : ''}<br>
+      <span class="small">+${esc(x.phone)} · зарегистрирован ${fmtDay(x.created_at)} · последний вход: ${x.last_sign_in_at ? fmtSec(x.last_sign_in_at) : 'не входил(а)'}</span></span>
+      ${x.is_admin ? '' : `<button class="btn sm ghost" data-act="resetpw" data-id="${x.id}" data-name="${esc(x.display_name)}">Сбросить пароль</button>`}</div>`).join('') || '<p class="small">Никого не найдено.</p>')
+    + (rows.length > CAP ? `<p class="small">Показаны первые ${CAP}. Уточните поиск.</p>` : '');
+}
+function peopleHTML(){
+  const real = S.ppl.filter(x => !x.is_admin && !x.is_test), n = k => real.filter(x => x.kind === k).length;
+  return `<button class="link" data-act="tolist">← К конкурсам</button><h1 style="margin:10px 0 6px">База людей</h1>
+    <p class="small" style="margin-bottom:10px">Все, кто зарегистрирован на сайте: ${S.ppl.length} (сотрудники: ${n('company')}, гости: ${n('guest')}, ждут допуска: ${n('pending')}, отклонены: ${n('rejected')}).</p>
+    <p class="small" style="margin-bottom:14px">«Сбросить пароль» ставит временный пароль <b>123123123</b>, сразу выводит человека из аккаунта на всех устройствах, а при следующем входе сайт заставит его придумать новый пароль. Пока он этого не сделал, в аккаунт может войти любой, кто знает его номер, поэтому сообщайте временный пароль только самому человеку.</p>
+    <div class="row" style="margin-bottom:12px">
+      <select id="ppl-kind" class="sm"><option value="">Все</option><option value="company" ${S.pplKind === 'company' ? 'selected' : ''}>Сотрудники</option><option value="guest" ${S.pplKind === 'guest' ? 'selected' : ''}>Гости</option><option value="pending" ${S.pplKind === 'pending' ? 'selected' : ''}>Ждут допуска</option><option value="rejected" ${S.pplKind === 'rejected' ? 'selected' : ''}>Отклонённые</option><option value="admin" ${S.pplKind === 'admin' ? 'selected' : ''}>Админы</option><option value="test" ${S.pplKind === 'test' ? 'selected' : ''}>Тестовые</option></select>
+      <input id="ppl-q" placeholder="Поиск по имени или номеру" value="${esc(S.pplQ || '')}" style="max-width:260px"></div>
+    <div class="sec" id="ppl-list">${pplListHTML()}</div>`;
 }
 
 /* ---------- опросы ---------- */
@@ -1114,6 +1154,11 @@ document.addEventListener('click', async ev => {
     }
     case 'libtemplate': libTemplate(); return;
     case 'logoclear': $('#b-logo').value = ''; $('#b-logo-info').textContent = 'Логотип будет убран после сохранения.'; brandPreview(); return;
+    case 'openpeople': S.screen = 'people'; S.pplQ = ''; S.pplKind = ''; await loadPeopleBase(); render(); window.scrollTo(0, 0); return;
+    case 'resetpw':
+      if (confirm(`Сбросить пароль для «${t.dataset.name}» на 123123123?\n\nЧеловек будет выведен из аккаунта на всех устройствах, а при следующем входе должен будет придумать новый пароль.`)
+          && await run(sb.rpc('reset_password', { p_profile: id }), 'Пароль сброшен на 123123123')) { await loadPeopleBase(); const l = $('#ppl-list'); if (l) l.innerHTML = pplListHTML(); }
+      return;
     case 'opensurveys': S.screen = 'surveys'; await Promise.all([loadSurveys(), loadAccess()]); render(); window.scrollTo(0, 0); return;
     case 'svopen': await loadAccess(); return openSurvey(id);
     case 'svback': S.screen = 'surveys'; S.sv = null; await loadSurveys(); render(); window.scrollTo(0, 0); return;
@@ -1258,6 +1303,7 @@ document.addEventListener('submit', async ev => {
 document.addEventListener('input', ev => {
   const t = ev.target;
   if (t.id === 'imp-q' && S.imp) { S.imp.q = t.value; $('#imp-list').innerHTML = impListHTML(); return; }
+  if (t.id === 'ppl-q') { S.pplQ = t.value; $('#ppl-list').innerHTML = pplListHTML(); return; }
   if (t.id === 'sv-q') { S.svQ = t.value; $('#sv-list').innerHTML = svListHTML(); return; }
   if (t.id && t.id.startsWith('b-')) {
     if (t.id === 'b-from' || t.id === 'b-to') $('#b-default').checked = false;
