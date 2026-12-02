@@ -68,7 +68,7 @@ details.sec>summary{margin:0}
 </style>
 </head>
 <body>
-<div class="ver">Admin_v.1.019.000</div>
+<div class="ver">Admin_v.1.020.000</div>
 <div class="wrap">
 
   <section id="auth" class="hide">
@@ -109,7 +109,7 @@ const SUPABASE_ANON_KEY = 'sb_publishable_w9pOwvbbrqBHAO_YquVNSA__tmKi929';
 
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $ = s => document.querySelector(s);
-const S = { uid:null, msgs:[], msgUnread:0, thread:null, imp:null, lib:[], screen:'list', tab:'basic', candCount:{}, editNom:null, editCand:null, who:{people:[],lists:[],receipts:[]}, whoNom:'', people:[], lists:[], apps:[], sims:[], simPeople:[], simNoms:[], polls:[], poll:null, noms:[], cands:[], profs:[], revealed:new Set(), counts:{}, results:{}, ballots:{}, showB:new Set(), allow:0 };
+const S = { uid:null, svs:[], svCnt:{}, sv:null, svTab:'edit', svOpts:[], svRecips:[], svResp:[], svEv:[], svSel:new Set(), svKind:'', svQ:'', msgs:[], msgUnread:0, thread:null, imp:null, lib:[], screen:'list', tab:'basic', candCount:{}, editNom:null, editCand:null, who:{people:[],lists:[],receipts:[]}, whoNom:'', people:[], lists:[], apps:[], sims:[], simPeople:[], simNoms:[], polls:[], poll:null, noms:[], cands:[], profs:[], revealed:new Set(), counts:{}, results:{}, ballots:{}, showB:new Set(), allow:0 };
 const STATUS = { draft:'Черновик', open:'Голосование идёт', closed:'Закрыто', revealed:'Итоги объявлены' };
 const PRIV = { open:'Открытое: после итогов все видят, кто за кого', organizer:'Закрытое: кто за кого видит только админ', anonymous:'Анонимное: связь голоса с человеком не хранится' };
 let timer = null;
@@ -136,6 +136,11 @@ function extractPeople(text){
 }
 document.addEventListener('change', async ev => {
   const t = ev.target;
+  if (t.classList && t.classList.contains('sv-cb')) {   // галочка у человека в рассылке опроса
+    t.checked ? S.svSel.add(t.dataset.id) : S.svSel.delete(t.dataset.id);
+    const c = $('#sv-count'); if (c) c.textContent = S.svSel.size; return;
+  }
+  if (t.id === 'sv-kind') { S.svKind = t.value; $('#sv-list').innerHTML = svListHTML(); return; }
   if (t.dataset && t.dataset.logo) {   // загрузка логотипа конкурса
     const file = t.files[0]; if (!file) return;
     const info = $('#b-logo-info'); info.textContent = 'Загружаю логотип…';
@@ -368,8 +373,8 @@ function listView(){
       <button class="btn" type="submit">Создать</button></form>
     ${S.polls.length ? `<h2 style="margin:28px 0 12px">Ваши конкурсы</h2>${S.polls.map(pollCard).join('')}` : ''}
     <h3 style="margin:34px 0 6px;color:var(--mute)">Служебное</h3>
-    <p class="small" style="margin-bottom:10px">Допуск людей: списки сотрудников и гостей, те, кто ждёт подтверждения. Сообщения: вопросы людей организатору. Имитация: тестовые аккаунты для репетиции.</p>
-    <div class="row"><button class="btn sm ghost" data-act="openaccess">Допуск людей</button><button class="btn sm ghost" data-act="openinbox">Сообщения${S.msgUnread ? `<span class="cnt">${S.msgUnread}</span>` : ''}</button><button class="btn sm ghost" data-act="opensim">Имитация (тесты)</button></div>`;
+    <p class="small" style="margin-bottom:10px">Допуск людей: списки сотрудников и гостей, те, кто ждёт подтверждения. Сообщения: вопросы людей организатору. Опросы: рассылка вопросов людям и разбор ответов. Имитация: тестовые аккаунты для репетиции.</p>
+    <div class="row"><button class="btn sm ghost" data-act="openaccess">Допуск людей</button><button class="btn sm ghost" data-act="openinbox">Сообщения${S.msgUnread ? `<span class="cnt">${S.msgUnread}</span>` : ''}</button><button class="btn sm ghost" data-act="opensurveys">Опросы</button><button class="btn sm ghost" data-act="opensim">Имитация (тесты)</button></div>`;
 }
 const nextBtn = k => { const i = TABS.findIndex(x => x[0] === k); return i < TABS.length - 1 ? `<button class="btn" data-act="tab" data-tab="${TABS[i+1][0]}">Далее: ${TABS[i+1][1].slice(3)} →</button>` : ''; };
 
@@ -453,6 +458,8 @@ function render(){
     v.innerHTML = S.screen === 'access' ? `<button class="link" data-act="tolist">← К конкурсам</button><div style="height:10px"></div>${accessHTML()}`
       : S.screen === 'sim' ? `<button class="link" data-act="tolist">← К конкурсам</button><div style="height:10px"></div>${simHTML()}`
       : S.screen === 'inbox' ? inboxHTML()
+      : S.screen === 'surveys' ? surveysHTML()
+      : S.screen === 'survey' ? surveyView()
       : listView();
     return;
   }
@@ -753,6 +760,184 @@ async function refreshInbox(){
   } else { const l = $('#inbox-list'); if (l) l.innerHTML = inboxList(threads()); }
 }
 
+/* ---------- опросы ---------- */
+const SV_ST = { draft:'Черновик', open:'Отправлен', closed:'Закрыт' };
+const SV_TABS = [['edit', '1. Опрос'], ['send', '2. Кому отправить'], ['results', '3. Результаты']];
+const fmtSec = iso => iso ? new Date(iso).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—';
+const fmtDur = s => s == null ? '—' : (s >= 60 ? `${Math.floor(s / 60)} мин ${s % 60} с` : `${s} с`);
+const csvCell = v => { const t = String(v ?? '').replace(/"/g, '""'); return /[;"\n\r]/.test(t) ? `"${t}"` : t; };
+function downloadCSV(name, rows){
+  const csv = '\ufeff' + rows.map(r => r.map(csvCell).join(';')).join('\r\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = name; a.click();
+}
+const STOP = new Set('и в во не что он на я с со как а то все она так его но да ты к у же вы за бы по только ее мне было вот от меня еще нет о из ему теперь когда даже ну вдруг ли если уже или ни быть был него до вас нибудь опять уж вам ведь там потом себя ничего ей может они тут где есть надо ней для мы тебя их чем была сам чтоб без будто чего раз тоже себе под будет ж тогда кто этот того потому этого какой совсем ним здесь этом один почти мой тем чтобы нее сейчас были куда зачем всех никогда можно при наконец два об другой хоть после над больше тот через эти нас про всего них какая много разве три эту моя впрочем хорошо свою этой перед иногда лучше чуть том нельзя такой им более всегда конечно всю между это очень просто'.split(' '));
+const words = t => (String(t || '').toLowerCase().match(/[a-zа-яё]{3,}/gi) || []).filter(w => !STOP.has(w));
+
+async function loadSurveys(){
+  const [sv, rc, rs] = await Promise.all([
+    sb.from('surveys').select('*').order('created_at', { ascending: false }),
+    fetchAll(() => sb.from('survey_recipients').select('survey_id,first_opened_at').order('survey_id').order('profile_id')),
+    fetchAll(() => sb.from('survey_responses').select('survey_id,id').order('id'))
+  ]);
+  S.svs = sv.data || []; S.svCnt = {};
+  const c = id => S.svCnt[id] = S.svCnt[id] || { sent: 0, opened: 0, answered: 0 };
+  rc.forEach(r => { const x = c(r.survey_id); x.sent++; if (r.first_opened_at) x.opened++; });
+  rs.forEach(r => { c(r.survey_id).answered++; });
+}
+async function loadSurveyData(){
+  const id = S.sv.id;
+  const [svr, opts, rec, resp, ev] = await Promise.all([
+    sb.from('surveys').select('*').eq('id', id).single(),
+    sb.from('survey_options').select('*').eq('survey_id', id).order('sort_order').order('id'),
+    fetchAll(() => sb.from('survey_recipients').select('*').eq('survey_id', id).order('sent_at').order('profile_id')),
+    fetchAll(() => sb.from('survey_responses').select('*').eq('survey_id', id).order('submitted_at').order('id')),
+    fetchAll(() => sb.from('survey_events').select('*').eq('survey_id', id).order('created_at').order('id'))
+  ]);
+  S.sv = svr.data || S.sv; S.svOpts = opts.data || []; S.svRecips = rec; S.svResp = resp; S.svEv = ev;
+}
+async function openSurvey(id, tab){
+  const { data } = await sb.from('surveys').select('*').eq('id', id).single();
+  S.sv = data; S.screen = 'survey'; S.svSel = new Set(); S.svKind = ''; S.svQ = '';
+  S.svTab = tab || (data.status === 'draft' ? 'edit' : 'results');
+  await loadSurveyData(); render(); window.scrollTo(0, 0);
+}
+function surveysHTML(){
+  return `<button class="link" data-act="tolist">← К конкурсам</button><h1 style="margin:10px 0 6px">Опросы</h1>
+    <p class="small" style="margin-bottom:14px">Рассылка вопросов людям: придут ли они, почему, что думают. Вы видите всю техническую картину: кто и когда открыл опрос, что писал и стирал.</p>
+    <form id="svnew" class="sec"><h2>Новый опрос</h2><label for="svn-title">Название</label>
+      <input id="svn-title" maxlength="200" placeholder="Придёте ли вы на новогодний вечер?" required><button class="btn" type="submit">Создать</button></form>
+    ${S.svs.length ? `<h2 style="margin:24px 0 12px">Ваши опросы</h2>${S.svs.map(x => { const c = S.svCnt[x.id] || { sent: 0, opened: 0, answered: 0 };
+      return `<button class="pollbtn" data-act="svopen" data-id="${x.id}"><b>${esc(x.title)}</b><br><span class="pill">${SV_ST[x.status]}</span> <span class="small">получателей: ${c.sent} · открыли: ${c.opened} · ответили: ${c.answered}</span></button>`; }).join('')}` : ''}`;
+}
+function surveyView(){
+  const s = S.sv;
+  const tabs = SV_TABS.map(([k, t]) => `<button class="tab ${S.svTab === k ? 'on' : ''}" data-act="svtab" data-tab="${k}">${t}${k === 'send' && S.svRecips.length ? `<span class="cnt">${S.svRecips.length}</span>` : ''}${k === 'results' && S.svResp.length ? `<span class="cnt">${S.svResp.length}</span>` : ''}</button>`).join('');
+  const body = S.svTab === 'send' ? svSendTab() : S.svTab === 'results' ? svResultsTab() : svEditTab();
+  return `<button class="link" data-act="svback">← Все опросы</button>
+    <div class="row" style="justify-content:space-between;margin:6px 0 16px"><h1>${esc(s.title)}</h1><span class="pill">${SV_ST[s.status]}</span></div>
+    <div class="tabs" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">${tabs}</div>${body}`;
+}
+function svEditTab(){
+  const s = S.sv, opts = S.svOpts;
+  if (s.status !== 'draft') {
+    return `<div class="sec"><h2>${esc(s.title)}</h2>${s.description ? `<p class="small" style="margin:6px 0 10px;white-space:pre-wrap">${esc(s.description)}</p>` : ''}
+      <p class="small">${s.multiple ? 'Можно выбрать несколько вариантов.' : 'Можно выбрать один вариант.'} ${s.allow_custom ? `Есть поле «свой вариант»${s.custom_label ? ': ' + esc(s.custom_label) : ''}.` : ''}</p>
+      <div style="margin-top:10px">${opts.map((o, i) => `<div class="item"><span><span class="num">${i + 1}</span>${esc(o.text)}</span></div>`).join('') || '<p class="small">Вариантов нет, только «свой вариант».</p>'}</div>
+      <p class="small" style="margin-top:12px">Отправленный опрос изменить нельзя: люди уже видят его в таком виде. Можно закрыть его или снова открыть на шаге «Результаты».</p></div>`;
+  }
+  return `<form id="svsave" class="sec"><h2>Опрос</h2>
+      <label for="sv-title">Название</label><input id="sv-title" value="${esc(s.title)}" maxlength="200" required>
+      <label for="sv-desc">Описание</label><textarea id="sv-desc" maxlength="1000" placeholder="Коротко: зачем вы спрашиваете">${esc(s.description || '')}</textarea>
+      <label><input type="checkbox" id="sv-multi" ${s.multiple ? 'checked' : ''}>Можно выбрать несколько вариантов</label>
+      <label><input type="checkbox" id="sv-allow" ${s.allow_custom ? 'checked' : ''}>Есть поле «свой вариант»: человек пишет своими словами</label>
+      <label for="sv-clabel">Подпись поля «свой вариант» (необязательно)</label>
+      <input id="sv-clabel" maxlength="100" value="${esc(s.custom_label || '')}" placeholder="Например: Почему? Напишите своими словами">
+      <button class="btn" type="submit">Сохранить</button></form>
+    <div class="sec"><h2>Варианты ответов</h2>
+      ${opts.map((o, i) => `<div class="item"><span><span class="num">${i + 1}</span>${esc(o.text)}</span><button class="btn sm danger" data-act="delopt" data-id="${o.id}">Удалить</button></div>`).join('') || '<p class="small">Вариантов пока нет. Можно оставить только «свой вариант».</p>'}
+      <form id="addopt"><label for="opt-text">Новый вариант</label><input id="opt-text" maxlength="200" placeholder="Например: Да, приду" required><button class="btn" type="submit">Добавить</button></form></div>
+    <button class="btn" data-act="svtab" data-tab="send">Далее: Кому отправить →</button>
+    <details class="sec" style="border-color:rgba(255,106,92,.45);margin-top:28px"><summary>Опасная зона</summary>
+      <p class="small" style="margin:10px 0">Удаление стирает опрос целиком, вместе с ответами и журналом. Отменить это нельзя.</p>
+      <button class="btn danger" data-act="svdel">Удалить опрос</button></details>`;
+}
+function svPeopleRows(){
+  const q = (S.svQ || '').trim().toLowerCase();
+  return S.people.filter(x => (S.svKind === 'test' ? x.is_test : (!x.is_test && (S.svKind ? x.kind === S.svKind : ['company', 'guest'].includes(x.kind))))
+      && (!q || (x.display_name + ' ' + x.phone).toLowerCase().includes(q)))
+    .map(x => { const r = S.svRecips.find(y => y.profile_id === x.id), a = S.svResp.some(y => y.profile_id === x.id);
+      return { id: x.id, title: x.display_name, sub: `+${x.phone} · ${x.is_admin ? 'админ' : x.is_test ? 'TEST' : (KIND[x.kind] || x.kind)}`, used: !!r, state: a ? 'ответил(а)' : r && r.first_opened_at ? 'открыл(а)' : r ? 'отправлено' : '' }; });
+}
+function svListHTML(){
+  const rows = svPeopleRows(), CAP = 300;
+  return (rows.slice(0, CAP).map(r => `<label class="item" style="cursor:pointer;font-weight:400;margin:0;font-size:16px"><span><b>${esc(r.title)}</b>${r.used ? ` <span class="pill">${r.state}</span>` : ''}<br><span class="small">${esc(r.sub)}</span></span>
+      <input type="checkbox" class="sv-cb" data-id="${r.id}" ${r.used ? 'disabled' : ''} ${S.svSel.has(r.id) ? 'checked' : ''}></label>`).join('') || '<p class="small">Никого не найдено.</p>')
+    + (rows.length > CAP ? `<p class="small">Показаны первые ${CAP} из ${rows.length}. Уточните поиск.</p>` : '');
+}
+function svSendTab(){
+  const s = S.sv;
+  if (s.status === 'closed') return '<div class="sec"><p class="small">Опрос закрыт. Откройте его снова на шаге «Результаты», чтобы отправлять новым людям.</p></div>';
+  return `<div class="sec"><h2>Кому отправить</h2>
+    <p class="small" style="margin-bottom:10px">Получат только люди, зарегистрированные на сайте: уведомление появится в их кабинете сразу (если они на сайте) или при следующем заходе. Тем, кто уже получил опрос, повторно он не отправляется. Для проверки можно отправить его себе или тестовым аккаунтам.</p>
+    <div class="row" style="margin-bottom:10px">
+      <select id="sv-kind" class="sm"><option value="">Все допущенные</option><option value="company" ${S.svKind === 'company' ? 'selected' : ''}>Сотрудники</option><option value="guest" ${S.svKind === 'guest' ? 'selected' : ''}>Гости</option><option value="test" ${S.svKind === 'test' ? 'selected' : ''}>Тестовые аккаунты</option></select>
+      <input id="sv-q" placeholder="Поиск" value="${esc(S.svQ || '')}" style="max-width:220px">
+      <button class="btn sm ghost" data-act="svall" style="margin-top:0">Отметить всех показанных</button></div>
+    <div id="sv-list">${svListHTML()}</div>
+    <div class="row"><button class="btn" data-act="svsend">Отправить выбранным (<span id="sv-count">${S.svSel.size}</span>)</button></div></div>`;
+}
+function svBuild(){
+  const respBy = new Map(S.svResp.map(r => [r.profile_id, r]));
+  const evBy = new Map(); S.svEv.forEach(e => { if (!evBy.has(e.profile_id)) evBy.set(e.profile_id, []); evBy.get(e.profile_id).push(e); });
+  const optT = id => (S.svOpts.find(o => o.id === id) || {}).text || '—';
+  const people = S.svRecips.map(r => {
+    const p = S.people.find(x => x.id === r.profile_id) || {}, resp = respBy.get(r.profile_id), ev = evBy.get(r.profile_id) || [];
+    const drafts = ev.filter(e => e.kind === 'draft'), final = resp ? (resp.custom_text || '') : '';
+    return { r, p, resp, ev, drafts, final, name: p.display_name || 'Без имени', phone: p.phone || '',
+      erased: [...new Set(drafts.map(e => e.text || '').filter(t => t && t !== final))],
+      opens: ev.filter(e => e.kind === 'open').length,
+      secs: resp && r.first_opened_at ? Math.round((new Date(resp.submitted_at) - new Date(r.first_opened_at)) / 1000) : null,
+      answer: resp ? [...resp.option_ids.map(optT), ...(resp.custom_text ? ['«' + resp.custom_text + '»'] : [])] : [] };
+  });
+  const rank = x => x.resp ? 0 : x.r.first_opened_at ? 1 : 2;
+  people.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'ru'));
+  return { people, optT };
+}
+function svWords(people){
+  const fin = new Map(), all = new Map();
+  const add = (m, w, who) => { if (!m.has(w)) m.set(w, new Set()); m.get(w).add(who); };
+  people.forEach(x => {
+    const id = x.r.profile_id;
+    words(x.final).forEach(w => { add(fin, w, id); add(all, w, id); });
+    x.drafts.forEach(e => words(e.text).forEach(w => add(all, w, id)));
+  });
+  return [...all].map(([w, set]) => ({ w, n: set.size, onlyErased: !fin.has(w) })).sort((a, b) => b.n - a.n || a.w.localeCompare(b.w, 'ru')).slice(0, 40);
+}
+function svTimeline(x){
+  return x.ev.map(e => {
+    if (e.kind === 'open') return `<div class="item small"><span>Открыл(а) форму</span><span>${fmtSec(e.created_at)}</span></div>`;
+    if (e.kind === 'submit') return `<div class="item small"><span><b>Отправил(а) ответ</b>${e.text ? ` · «${esc(e.text)}»` : ''}</span><span>${fmtSec(e.created_at)}</span></div>`;
+    const t = e.text || '', gone = t && t !== x.final;
+    return `<div class="item small"><span>${t ? `В поле: «${esc(t)}»` : '<i>Поле очищено</i>'}${gone ? ' <span class="pill" style="color:var(--coral);border-color:var(--coral)">не вошло в ответ</span>' : ''}</span><span>${fmtSec(e.created_at)}</span></div>`;
+  }).join('') || '<p class="small">Действий не было.</p>';
+}
+function svResultsTab(){
+  const s = S.sv, { people } = svBuild(), n = S.svRecips.length, opened = S.svRecips.filter(r => r.first_opened_at).length, ans = S.svResp.length;
+  const cnt = {}; S.svResp.forEach(r => r.option_ids.forEach(id => cnt[id] = (cnt[id] || 0) + 1));
+  const max = Math.max(1, ...Object.values(cnt), 0), pct = v => ans ? Math.round(v / ans * 100) : 0;
+  const customs = people.filter(x => x.resp && x.resp.custom_text);
+  const ws = svWords(people);
+  const statusBtn = s.status === 'open' ? '<button class="btn sm danger" data-act="svstatus" data-v="closed">Закрыть опрос</button>'
+    : s.status === 'closed' ? '<button class="btn sm" data-act="svstatus" data-v="open">Открыть снова</button>' : '';
+  return `<div class="sec"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Сводка</h2>
+      <span class="row"><button class="btn sm ghost" data-act="svrefresh" style="margin-top:0">Обновить</button>${statusBtn}</span></div>
+    <p style="margin-top:12px">Получили: <b>${n}</b> · открыли: <b>${opened}</b> · ответили: <b>${ans}</b> · не открывали: <b>${n - opened}</b> · открыли, но не ответили: <b>${opened - ans}</b></p>
+    ${S.svOpts.length ? `<div style="margin-top:14px">${S.svOpts.map(o => `<div class="res"><i style="width:${(cnt[o.id] || 0) / max * 100}%"></i><span>${esc(o.text)}</span><b>${cnt[o.id] || 0} · ${pct(cnt[o.id] || 0)}%</b></div>`).join('')}</div>` : ''}
+    <div class="row" style="margin-top:6px"><button class="btn sm ghost" data-act="svcsv">Скачать ответы (CSV)</button><button class="btn sm ghost" data-act="svevcsv">Скачать журнал действий (CSV)</button></div></div>
+    ${s.allow_custom ? `<div class="sec"><h2>Свои варианты (итоговые)</h2>${customs.map(x => `<div class="item"><span><b>${esc(x.name)}</b><br>«${esc(x.resp.custom_text)}»</span><span class="small">${fmtSec(x.resp.submitted_at)}</span></div>`).join('') || '<p class="small">Пока никто не написал своё.</p>'}</div>
+    <div class="sec"><h2>Частые слова</h2>
+      <p class="small" style="margin-bottom:10px">Слова из итоговых ответов и из всего, что люди писали в поле, включая стёртое. Число: сколько людей использовали слово. Красная рамка: слово встречалось <b>только в стёртом тексте</b>.</p>
+      <div class="row">${ws.map(x => `<span class="pill" style="${x.onlyErased ? 'color:var(--coral);border-color:var(--coral)' : ''}">${esc(x.w)} · ${x.n}</span>`).join('') || '<span class="small">Пока нет данных.</span>'}</div></div>` : ''}
+    <div class="sec"><h2>По людям</h2>
+      ${people.map(x => `<details style="margin-bottom:8px"><summary>${esc(x.name)} · ${x.resp ? 'ответил(а) ' + fmtSec(x.resp.submitted_at) : x.r.first_opened_at ? 'открыл(а), не ответил(а)' : 'не открывал(а)'}${x.erased.length ? ` · стёртых вариантов: ${x.erased.length}` : ''}</summary>
+        <div class="small" style="margin:8px 0">+${esc(x.phone)} · отправлен ${fmtSec(x.r.sent_at)} · первое открытие ${fmtSec(x.r.first_opened_at)} · открытий формы: ${x.opens} · время заполнения: ${fmtDur(x.secs)}</div>
+        ${x.resp ? `<p style="margin:6px 0 10px">Ответ: ${x.answer.map(esc).join('; ') || '—'}</p>` : ''}
+        ${x.erased.length ? `<p class="small" style="margin-bottom:8px;color:var(--coral)">Писал(а), но не оставил(а) в ответе: ${x.erased.map(t => '«' + esc(t) + '»').join(', ')}</p>` : ''}
+        ${svTimeline(x)}</details>`).join('') || '<p class="small">Опрос ещё никому не отправлен.</p>'}</div>`;
+}
+function svCsv(kind){
+  const { people } = svBuild();
+  if (kind === 'answers') {
+    downloadCSV(`опрос-ответы.csv`, [['Имя', 'Телефон', 'Отправлен', 'Первое открытие', 'Открытий формы', 'Ответ отправлен', 'Время заполнения, с', 'Выбранные варианты', 'Свой вариант', 'Стёртые варианты'],
+      ...people.map(x => [x.name, '+' + x.phone, fmtSec(x.r.sent_at), fmtSec(x.r.first_opened_at), x.opens, x.resp ? fmtSec(x.resp.submitted_at) : '', x.secs ?? '',
+        x.resp ? x.resp.option_ids.map(id => (S.svOpts.find(o => o.id === id) || {}).text || '').join('; ') : '', x.final, x.erased.join(' | ')])]);
+  } else {
+    const nm = id => { const p = S.people.find(x => x.id === id) || {}; return [p.display_name || '', p.phone ? '+' + p.phone : '']; };
+    downloadCSV(`опрос-журнал.csv`, [['Имя', 'Телефон', 'Событие', 'Текст', 'Время'],
+      ...S.svEv.map(e => [...nm(e.profile_id), e.kind === 'open' ? 'открыл форму' : e.kind === 'submit' ? 'отправил ответ' : (e.text ? 'текст в поле' : 'поле очищено'), e.text || '', fmtSec(e.created_at)])]);
+  }
+}
+
 /* ---------- допуск людей: списки, лобби, типы ---------- */
 const KIND = { company:'Сотрудник', guest:'Гость', pending:'Ждёт допуска', rejected:'Отклонён' };
 function pendingHTML(){
@@ -929,6 +1114,23 @@ document.addEventListener('click', async ev => {
     }
     case 'libtemplate': libTemplate(); return;
     case 'logoclear': $('#b-logo').value = ''; $('#b-logo-info').textContent = 'Логотип будет убран после сохранения.'; brandPreview(); return;
+    case 'opensurveys': S.screen = 'surveys'; await Promise.all([loadSurveys(), loadAccess()]); render(); window.scrollTo(0, 0); return;
+    case 'svopen': await loadAccess(); return openSurvey(id);
+    case 'svback': S.screen = 'surveys'; S.sv = null; await loadSurveys(); render(); window.scrollTo(0, 0); return;
+    case 'svtab': S.svTab = t.dataset.tab; if (S.svTab === 'results') await loadSurveyData(); render(); window.scrollTo(0, 0); return;
+    case 'svrefresh': await loadSurveyData(); render(); return;
+    case 'svstatus': if (await run(sb.from('surveys').update({ status: t.dataset.v }).eq('id', S.sv.id), t.dataset.v === 'closed' ? 'Опрос закрыт' : 'Опрос открыт снова')) { await loadSurveyData(); render(); } return;
+    case 'delopt': if (await run(sb.from('survey_options').delete().eq('id', id))) { await loadSurveyData(); render(); } return;
+    case 'svdel': if (confirm('Удалить опрос вместе с ответами и журналом? Это нельзя отменить.') && await run(sb.from('surveys').delete().eq('id', S.sv.id), 'Опрос удалён')) { S.screen = 'surveys'; S.sv = null; await loadSurveys(); render(); } return;
+    case 'svall': svPeopleRows().filter(r => !r.used).forEach(r => S.svSel.add(r.id)); $('#sv-list').innerHTML = svListHTML(); { const c = $('#sv-count'); if (c) c.textContent = S.svSel.size; } return;
+    case 'svsend': {
+      if (!S.svSel.size) return toast('Сначала отметьте, кому отправить.', true);
+      const n = await run(sb.rpc('survey_send', { p_survey: S.sv.id, p_profiles: [...S.svSel] }));
+      if (n !== null) { toast('Отправлено людям: ' + (n === true ? 0 : n)); S.svSel = new Set(); await loadSurveyData(); S.svTab = 'results'; render(); window.scrollTo(0, 0); }
+      return;
+    }
+    case 'svcsv': svCsv('answers'); return;
+    case 'svevcsv': svCsv('events'); return;
     case 'openinbox': S.screen = 'inbox'; S.thread = null; await Promise.all([loadMsgs(), loadAccess()]); render(); window.scrollTo(0, 0); return;
     case 'thread': S.thread = t.dataset.phone; await sb.rpc('support_admin_read', { p_phone: S.thread }); await Promise.all([loadMsgs(), loadAccess()]); render(); window.scrollTo(0, 0); scrollTlog(); return;
     case 'threadback': S.thread = null; await loadMsgs(); render(); return;
@@ -989,6 +1191,19 @@ document.addEventListener('submit', async ev => {
     const d = await run(sb.from('polls').insert({ title: v('#np-title'), status:'draft', privacy:'organizer', created_by: S.uid }).select().single());
     if (d) return loadPoll(d.id);
   }
+  if (f === 'svnew') {
+    const d = await run(sb.from('surveys').insert({ title: v('#svn-title'), created_by: S.uid }).select().single());
+    if (d && d !== true) { await loadAccess(); return openSurvey(d.id, 'edit'); }
+    return;
+  }
+  if (f === 'svsave') {
+    if (await run(sb.from('surveys').update({ title: v('#sv-title'), description: v('#sv-desc') || null, multiple: $('#sv-multi').checked, allow_custom: $('#sv-allow').checked, custom_label: v('#sv-clabel') || null }).eq('id', S.sv.id), 'Сохранено')) { await loadSurveyData(); render(); }
+    return;
+  }
+  if (f === 'addopt') {
+    if (await run(sb.from('survey_options').insert({ survey_id: S.sv.id, text: v('#opt-text'), sort_order: S.svOpts.length + 1 }), 'Вариант добавлен')) { await loadSurveyData(); render(); }
+    return;
+  }
   if (f === 'reply') {
     const body = v('#r-body'); if (!body) return;
     if (await run(sb.rpc('reply_support', { p_phone: S.thread, p_body: body }), 'Ответ отправлен')) { await loadMsgs(); render(); scrollTlog(); }
@@ -1043,6 +1258,7 @@ document.addEventListener('submit', async ev => {
 document.addEventListener('input', ev => {
   const t = ev.target;
   if (t.id === 'imp-q' && S.imp) { S.imp.q = t.value; $('#imp-list').innerHTML = impListHTML(); return; }
+  if (t.id === 'sv-q') { S.svQ = t.value; $('#sv-list').innerHTML = svListHTML(); return; }
   if (t.id && t.id.startsWith('b-')) {
     if (t.id === 'b-from' || t.id === 'b-to') $('#b-default').checked = false;
     brandPreview();

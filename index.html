@@ -36,6 +36,10 @@ textarea{width:100%;padding:12px 14px;border-radius:10px;border:1px solid var(--
 .bub.org{align-self:flex-start}
 .bt{display:block;font-size:12px;color:var(--mute);margin-top:4px}
 .badge{display:inline-block;min-width:20px;text-align:center;border-radius:99px;background:var(--coral);color:#2b0505;padding:0 6px;font-size:12px;font-weight:700;margin-left:6px}
+input[type=radio],input[type=checkbox]{width:auto;padding:0;margin-top:5px;flex:none}
+.notif{display:block;width:100%;text-align:left;cursor:pointer;background:rgba(246,211,138,.1);border:1px solid var(--gold);border-radius:14px;padding:14px 16px;margin-bottom:12px;color:var(--ivory);font:inherit}
+.svcard{border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:14px;background:rgba(255,255,255,.04)}
+.svopt{display:flex;gap:12px;align-items:flex-start;padding:13px 14px;border:1px solid var(--line);border-radius:12px;margin:0 0 8px;font-weight:400;cursor:pointer}
 .okmsg{color:var(--ok);font-weight:600;margin-top:16px}
 .prize{margin:6px 0 0;color:var(--gold);font-weight:600}
 .logo{display:block;max-height:64px;max-width:70%;margin-bottom:16px;object-fit:contain}
@@ -99,7 +103,7 @@ input::placeholder{color:#7d6fa0}
 </style>
 </head>
 <body>
-<div class="ver">Page_v.1.015.000</div>
+<div class="ver">Page_v.1.016.000</div>
 <div class="wrap">
 
   <!-- ВХОД / РЕГИСТРАЦИЯ -->
@@ -144,10 +148,12 @@ input::placeholder{color:#7d6fa0}
   <section id="app" class="hide">
     <div class="top">
       <span class="who" id="who"></span>
+      <button class="link hide" id="svbtn" type="button">Опросы<span class="badge hide" id="svcnt"></span></button>
       <button class="link" id="msgbtn" type="button">Сообщения<span class="badge hide" id="msgcnt"></span></button>
       <a class="link hide" id="adm" href="admin.html">Админка</a>
       <button class="link" id="logout">Выйти</button>
     </div>
+    <div id="svbanner"></div>
     <div id="view"></div>
   </section>
 </div>
@@ -172,7 +178,7 @@ const SUPABASE_ANON_KEY = 'sb_publishable_w9pOwvbbrqBHAO_YquVNSA__tmKi929';
 
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $ = s => document.querySelector(s);
-const state = { chat:false, uid:null, myApp:null, profile:null, polls:[], poll:null, noms:[], cands:[], voted:new Set(), results:{} };
+const state = { sv:null, svData:{ items:[], responses:[], options:[] }, chat:false, uid:null, myApp:null, profile:null, polls:[], poll:null, noms:[], cands:[], voted:new Set(), results:{} };
 let mode = 'login', channel = null, timer = null, lobbyTimer = null;
 
 const ERR = {
@@ -265,6 +271,7 @@ async function loadProfile(){
   state.profile = prof;
   $('#who').textContent = prof ? prof.display_name + (prof.is_admin ? ' · админ' : '') : '';
   $('#adm').classList.toggle('hide', !prof?.is_admin);
+  $('#svbtn').classList.toggle('hide', !approved());
 }
 async function start(uid){
   state.uid = uid;
@@ -294,12 +301,14 @@ async function enter(){
   if (entered) return; entered = true;
   await sb.rpc('tick_polls');   // открыть/закрыть конкурсы по расписанию
   await loadPolls();
+  loadSurveys();
   channel = sb.channel('reveals')
     .on('postgres_changes', { event:'*', schema:'public', table:'nomination_reveals' }, () => refresh())
     .on('postgres_changes', { event:'*', schema:'public', table:'ceremony' }, p => onCeremony(p.new))
     .on('postgres_changes', { event:'INSERT', schema:'public', table:'support_messages' }, () => { updateMsgBadge(); if (state.chat) loadMsgs(); })
+    .on('postgres_changes', { event:'INSERT', schema:'public', table:'survey_recipients' }, () => loadSurveys())
     .subscribe();
-  timer = setInterval(() => { if (!document.hidden) { refresh(); updateMsgBadge(); if (state.chat) loadMsgs(); } }, 20000);
+  timer = setInterval(() => { if (!document.hidden) { refresh(); updateMsgBadge(); loadSurveys(); if (state.chat) loadMsgs(); } }, 20000);
 }
 let lastRun = null;
 async function onCeremony(r){
@@ -319,7 +328,7 @@ async function onCeremony(r){
   });
 }
 function stop(){
-  entered = false; state.chat = false; applyTheme(null);
+  entered = false; state.chat = false; state.sv = null; clearTimeout(svTimer); $('#svbanner').innerHTML = ''; applyTheme(null);
   if (window.Ceremony) Ceremony.stop();
   state.uid = null; state.poll = null;
   if (channel) { sb.removeChannel(channel); channel = null; }
@@ -396,7 +405,7 @@ function applyTheme(p){
   else { r.removeProperty('--night'); r.removeProperty('--plum'); }
 }
 function render(){
-  if (state.chat) return;   // пока открыта переписка, страницу не перерисовываем
+  if (state.chat || state.sv) return;   // пока открыты переписка или опрос, страницу не перерисовываем
   const v = $('#view');
   applyTheme(state.poll);
   if (!state.poll) {
@@ -502,7 +511,7 @@ async function loadMsgs(){
   if ((data || []).some(m => m.from_admin)) { await sb.rpc('support_mark_read'); updateMsgBadge(); }
 }
 function openChat(){
-  state.chat = true; updateMsgBadge();
+  state.chat = true; state.sv = null; renderSvBadge(); updateMsgBadge();
   $('#view').innerHTML = `<button class="link" id="chatback" type="button">← Назад</button>
     <h1 style="margin:10px 0 8px">Сообщения организатору</h1>
     <p class="mute">Напишите вопрос, ответ появится здесь. Отправленные сообщения изменить нельзя.</p>
@@ -549,6 +558,105 @@ $('#cform').addEventListener('submit', async ev => {
   ok.textContent = `Сообщение отправлено. Организатор свяжется с вами по номеру +${phone}. Если вам удастся войти в аккаунт, ответ появится и там, в разделе «Сообщения».`;
 });
 
+/* ---------- опросы ---------- */
+const fmtFull = iso => new Date(iso).toLocaleString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const answeredSv = id => state.svData.responses.find(r => r.survey_id === id);
+const svPending = () => state.svData.items.filter(i => i.surveys.status === 'open' && !answeredSv(i.survey_id));
+const optText = id => (state.svData.options.find(o => o.id === id) || {}).text || '—';
+let svTimer = null, svLast = '', svBuf = '';
+
+async function loadSurveys(){
+  if (!state.uid || !approved()) return;
+  const [rc, rs, op] = await Promise.all([
+    sb.from('survey_recipients').select('survey_id,sent_at,first_opened_at,surveys(id,title,description,status,multiple,allow_custom,custom_label)').eq('profile_id', state.uid).order('sent_at', { ascending: false }),
+    sb.from('survey_responses').select('*').eq('profile_id', state.uid),
+    sb.from('survey_options').select('*').order('sort_order')
+  ]);
+  state.svData = { items: (rc.data || []).filter(r => r.surveys), responses: rs.data || [], options: op.data || [] };
+  renderSvBadge();
+  if (state.sv && state.sv.view === 'list') renderSvList();
+}
+function renderSvBadge(){
+  const n = svPending().length, el = $('#svcnt');
+  if (el) { el.textContent = n || ''; el.classList.toggle('hide', !n); }
+  const b = $('#svbanner'); if (!b) return;
+  b.innerHTML = (state.sv || state.chat) ? '' : svPending().slice(0, 3).map(i =>
+    `<button class="notif" data-sv="${i.survey_id}"><b>📋 Вам отправлен опрос</b><br>${esc(i.surveys.title)}<br><span class="mute">Пройти опрос →</span></button>`).join('');
+}
+function svCard(i, r){
+  const parts = [...r.option_ids.map(id => '• ' + esc(optText(id))), ...(r.custom_text ? [`«${esc(r.custom_text)}»`] : [])];
+  return `<div class="svcard"><h2>${esc(i.surveys.title)}</h2>${i.surveys.description ? `<p class="mute" style="margin:6px 0 12px">${esc(i.surveys.description)}</p>` : ''}
+    <div class="mute" style="font-size:14px">Ваш ответ</div><p style="margin:4px 0 12px;white-space:pre-wrap">${parts.join('<br>')}</p>
+    <div class="mute" style="font-size:14px">Отправлено ${fmtFull(r.submitted_at)}</div></div>`;
+}
+function renderSvList(){
+  const d = state.svData, todo = svPending(), done = d.items.filter(i => answeredSv(i.survey_id)),
+        missed = d.items.filter(i => i.surveys.status === 'closed' && !answeredSv(i.survey_id));
+  $('#svbanner').innerHTML = '';
+  $('#view').innerHTML = `<button class="link" id="svback" type="button">← Назад</button><h1 style="margin:10px 0 18px">Опросы</h1>
+    ${todo.length ? `<h2 style="margin-bottom:10px">Ждут ответа</h2>${todo.map(i => `<button class="notif" data-sv="${i.survey_id}"><b>${esc(i.surveys.title)}</b><br><span class="mute">Ответить →</span></button>`).join('')}` : '<p class="mute">Новых опросов нет.</p>'}
+    ${done.length ? `<h2 style="margin:28px 0 10px">Мои ответы</h2>${done.map(i => svCard(i, answeredSv(i.survey_id))).join('')}` : ''}
+    ${missed.length ? `<h2 style="margin:28px 0 10px">Закрытые опросы</h2>${missed.map(i => `<div class="svcard"><b>${esc(i.surveys.title)}</b><p class="mute" style="margin-top:6px">Опрос закрыт, ответа нет.</p></div>`).join('')}` : ''}`;
+}
+async function openSurveys(){ state.chat = false; state.sv = { view: 'list' }; await loadSurveys(); renderSvList(); }
+function closeSv(){ clearTimeout(svTimer); state.sv = null; render(); renderSvBadge(); }
+function openSurveyForm(id){
+  const i = state.svData.items.find(x => x.survey_id === id); if (!i) return;
+  state.chat = false; svLast = ''; svBuf = ''; clearTimeout(svTimer);
+  $('#svbanner').innerHTML = '';
+  const back = '<button class="link" id="svback" type="button">← Назад к опросам</button>';
+  const r = answeredSv(id);
+  if (r) { state.sv = { view: 'card', id }; $('#view').innerHTML = back + '<div style="height:14px"></div>' + svCard(i, r); return; }
+  if (i.surveys.status !== 'open') { state.sv = { view: 'card', id }; $('#view').innerHTML = back + `<h1 style="margin:14px 0">${esc(i.surveys.title)}</h1><p class="mute">Опрос закрыт.</p>`; return; }
+  state.sv = { view: 'form', id };
+  sb.rpc('survey_open', { p_survey: id });   // фиксируем открытие формы (первое открытие запоминается отдельно)
+  const s = i.surveys, opts = state.svData.options.filter(o => o.survey_id === id);
+  $('#view').innerHTML = `${back}<h1 style="margin:14px 0 8px">${esc(s.title)}</h1>
+    ${s.description ? `<p class="mute" style="margin-bottom:18px;white-space:pre-wrap">${esc(s.description)}</p>` : ''}
+    <form id="svform" novalidate>
+      ${opts.map(o => `<label class="svopt"><input class="sv-opt" type="${s.multiple ? 'checkbox' : 'radio'}" name="svopt" value="${o.id}"><span>${esc(o.text)}</span></label>`).join('')}
+      ${s.allow_custom ? `<label for="sv-custom" style="margin-top:14px">${esc(s.custom_label || (opts.length ? 'Свой вариант' : 'Ваш ответ'))}</label><textarea id="sv-custom" maxlength="500"></textarea>` : ''}
+      <p class="mute" style="font-size:14px;margin-top:14px">Организатор видит ваш ответ, время его отправки и ход заполнения, включая промежуточные и стёртые варианты текста. После отправки ответ изменить нельзя.</p>
+      <button class="btn" id="sv-submit" type="submit">Отправить ответ</button><p class="err" id="sv-err" role="alert"></p>
+    </form>`;
+}
+// черновики поля «свой вариант»: сервер запоминает каждый новый вариант текста, в том числе стёртый
+async function svFlush(){
+  clearTimeout(svTimer);
+  const el = $('#sv-custom'); if (!el || !state.sv || state.sv.view !== 'form') return;
+  const t = el.value; if (t === svLast) return;
+  if (t === '' && svBuf && svBuf !== svLast) await sb.rpc('survey_log_draft', { p_survey: state.sv.id, p_text: svBuf });   // написали и стёрли до сохранения
+  await sb.rpc('survey_log_draft', { p_survey: state.sv.id, p_text: t });
+  svLast = t; if (t === '') svBuf = '';
+}
+$('#svbtn').onclick = openSurveys;
+document.addEventListener('click', ev => {
+  if (ev.target.id === 'svback') { state.sv && state.sv.view === 'form' ? svFlush().then(openSurveys) : (state.sv && state.sv.view === 'card' ? openSurveys() : closeSv()); return; }
+  const b = ev.target.closest && ev.target.closest('[data-sv]'); if (b) openSurveyForm(b.dataset.sv);
+});
+document.addEventListener('input', ev => {
+  if (ev.target.id !== 'sv-custom') return;
+  if (ev.target.value) svBuf = ev.target.value;
+  clearTimeout(svTimer); svTimer = setTimeout(svFlush, 900);
+});
+document.addEventListener('focusout', ev => { if (ev.target.id === 'sv-custom') svFlush(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) svFlush(); });
+window.addEventListener('pagehide', () => svFlush());
+document.addEventListener('submit', async ev => {
+  if (ev.target.id !== 'svform') return;
+  ev.preventDefault();
+  const err = $('#sv-err'), btn = $('#sv-submit'); err.textContent = '';
+  const id = state.sv.id, i = state.svData.items.find(x => x.survey_id === id);
+  const ids = [...document.querySelectorAll('.sv-opt:checked')].map(x => x.value);
+  const custom = i.surveys.allow_custom ? $('#sv-custom').value : '';
+  if (!ids.length && !custom.trim()) return err.textContent = i.surveys.allow_custom ? 'Выберите вариант или напишите свой.' : 'Выберите вариант.';
+  btn.disabled = true;
+  await svFlush();
+  const { error } = await sb.rpc('survey_submit', { p_survey: id, p_option_ids: ids, p_custom: custom });
+  if (error) { btn.disabled = false; err.textContent = error.message || 'Не получилось отправить.'; return; }
+  await loadSurveys(); openSurveyForm(id);   // покажет карточку ответа
+});
+
 /* ---------- заявка на участие ---------- */
 document.addEventListener('submit', async ev => {
   if (ev.target.id !== 'appform') return;
@@ -569,7 +677,7 @@ function onWake(){
     loadProfile().then(() => { if (approved()) { clearInterval(lobbyTimer); enter(); } else renderLobby(); });
     return;
   }
-  refresh();
+  loadSurveys(); refresh();
 }
 document.addEventListener('visibilitychange', onWake);
 window.addEventListener('focus', onWake);
