@@ -103,7 +103,7 @@ input::placeholder{color:#7d6fa0}
 </style>
 </head>
 <body>
-<div class="ver">Page_v.1.018.000</div>
+<div class="ver">Page_v.1.019.000</div>
 <div class="wrap">
 
   <!-- ВХОД / РЕГИСТРАЦИЯ -->
@@ -249,6 +249,7 @@ $('#form').addEventListener('submit', async ev => {
       const m = error.message || '';
       if (/already registered/i.test(m)) err.innerHTML = 'Этот номер уже зарегистрирован. Войдите со своим PIN. Если вас отклонили или вы забыли PIN, отправьте сообщение организатору <a href="#" data-act="contact" class="link" style="display:inline;padding:0">здесь</a>.';
       else if (/invalid login/i.test(m)) err.innerHTML = 'Неверный номер или пароль. Забыли PIN? Отправьте сообщение организатору <a href="#" data-act="contact" class="link" style="display:inline;padding:0">здесь</a>.';
+      else if (mode === 'reg' && /database error|unexpected_failure|registration_blocked/i.test(m)) err.innerHTML = 'Регистрация с этими данными невозможна. Если вы считаете, что это ошибка, отправьте сообщение организатору <a href="#" data-act="contact" class="link" style="display:inline;padding:0">здесь</a>.';
       else err.textContent = /rate|too many/i.test(m) ? 'Слишком много попыток. Подождите минуту.'
         : 'Не получилось войти: ' + (m || 'неизвестная ошибка');
     } else if (!data.session) {
@@ -267,10 +268,10 @@ sb.auth.onAuthStateChange((_ev, session) => {
 
 const approved = () => !!state.profile && (state.profile.is_admin || ['company','guest','test'].includes(state.profile.kind));
 async function loadProfile(){
-  const { data: prof } = await sb.from('profiles').select('display_name,is_admin,kind,must_change_pwd').eq('id', state.uid).maybeSingle();
+  const { data: prof } = await sb.from('profiles').select('display_name,is_admin,is_curator,kind,must_change_pwd').eq('id', state.uid).maybeSingle();
   state.profile = prof;
   $('#who').textContent = prof ? prof.display_name + (prof.is_admin ? ' · админ' : '') : '';
-  $('#adm').classList.toggle('hide', !prof?.is_admin);
+  $('#adm').classList.toggle('hide', !(prof?.is_admin || prof?.is_curator));
   $('#svbtn').classList.toggle('hide', !approved());
 }
 async function start(uid){

@@ -74,7 +74,7 @@ details.sec>summary{margin:0}
 </style>
 </head>
 <body>
-<div class="ver">Admin_v.1.021.000</div>
+<div class="ver">Admin_v.1.022.000</div>
 <div class="wrap">
 
   <section id="auth" class="hide">
@@ -98,6 +98,7 @@ details.sec>summary{margin:0}
   <section id="app" class="hide">
     <div class="top">
       <a class="link" href="./">← На сайт</a>
+      <span class="pill hide" id="rolepill"></span>
       <button class="link" data-act="logout">Выйти</button>
     </div>
     <div id="view"></div>
@@ -115,7 +116,7 @@ const SUPABASE_ANON_KEY = 'sb_publishable_w9pOwvbbrqBHAO_YquVNSA__tmKi929';
 
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $ = s => document.querySelector(s);
-const S = { uid:null, ppl:[], pplQ:'', pplKind:'', svs:[], svCnt:{}, sv:null, svTab:'edit', svOpts:[], svRecips:[], svResp:[], svEv:[], svSel:new Set(), svKind:'', svQ:'', msgs:[], msgUnread:0, thread:null, imp:null, lib:[], screen:'list', tab:'basic', candCount:{}, editNom:null, editCand:null, who:{people:[],lists:[],receipts:[]}, whoNom:'', people:[], lists:[], apps:[], sims:[], simPeople:[], simNoms:[], polls:[], poll:null, noms:[], cands:[], profs:[], revealed:new Set(), counts:{}, results:{}, ballots:{}, showB:new Set(), allow:0 };
+const S = { uid:null, me:null, blocked:[], rm:null, staffTab:'cur', audit:[], auditF:{ role:'', actor:'', entity:'', q:'' }, ppl:[], pplQ:'', pplKind:'', svs:[], svCnt:{}, sv:null, svTab:'edit', svOpts:[], svRecips:[], svResp:[], svEv:[], svSel:new Set(), svKind:'', svQ:'', msgs:[], msgUnread:0, thread:null, imp:null, lib:[], screen:'list', tab:'basic', candCount:{}, editNom:null, editCand:null, who:{people:[],lists:[],receipts:[]}, whoNom:'', people:[], lists:[], apps:[], sims:[], simPeople:[], simNoms:[], polls:[], poll:null, noms:[], cands:[], profs:[], revealed:new Set(), counts:{}, results:{}, ballots:{}, showB:new Set(), allow:0 };
 const STATUS = { draft:'Черновик', open:'Голосование идёт', closed:'Закрыто', revealed:'Итоги объявлены' };
 const PRIV = { open:'Открытое: после итогов все видят, кто за кого', organizer:'Закрытое: кто за кого видит только админ', anonymous:'Анонимное: связь голоса с человеком не хранится' };
 let timer = null;
@@ -146,6 +147,7 @@ document.addEventListener('change', async ev => {
     t.checked ? S.svSel.add(t.dataset.id) : S.svSel.delete(t.dataset.id);
     const c = $('#sv-count'); if (c) c.textContent = S.svSel.size; return;
   }
+  if (t.id === 'au-role' || t.id === 'au-actor' || t.id === 'au-entity') { S.auditF[t.id.slice(3)] = t.value; $('#au-list').innerHTML = auditListHTML(); return; }
   if (t.id === 'ppl-kind') { S.pplKind = t.value; $('#ppl-list').innerHTML = pplListHTML(); return; }
   if (t.id === 'sv-kind') { S.svKind = t.value; $('#sv-list').innerHTML = svListHTML(); return; }
   if (t.dataset && t.dataset.logo) {   // загрузка логотипа конкурса
@@ -220,10 +222,15 @@ sb.auth.onAuthStateChange((_e, session) => {
   if (session?.user) { if (S.uid !== session.user.id) boot(session.user.id); }
   else { S.uid = null; clearInterval(timer); show('auth'); }
 });
+// права: админ может всё, куратор только то, что ему отметил админ (сервер проверяет те же права)
+const can = p => !!S.me && (S.me.is_admin || (S.me.is_curator && !!(S.me.perms && S.me.perms[p])));
+const isAdmin = () => !!(S.me && S.me.is_admin);
 async function boot(uid){
   S.uid = uid;
-  const { data: me } = await sb.from('profiles').select('is_admin').eq('id', uid).maybeSingle();
-  if (!me?.is_admin) return show('denied');
+  const { data: me } = await sb.from('profiles').select('is_admin,is_curator,perms,display_name').eq('id', uid).maybeSingle();
+  if (!me || !(me.is_admin || me.is_curator)) return show('denied');
+  S.me = me;
+  const rp = $('#rolepill'); rp.textContent = me.is_admin ? 'Админ' : 'Куратор'; rp.classList.remove('hide');
   show('app'); await loadPolls();
 }
 
@@ -244,7 +251,7 @@ async function loadPolls(){
 }
 async function loadAccess(){
   const [pf, pl, un] = await Promise.all([
-    sb.from('profiles').select('id,display_name,phone,kind,is_admin,is_test,created_at').order('created_at', { ascending:false }),
+    sb.from('profiles').select('id,display_name,phone,kind,is_admin,is_test,is_curator,perms,created_at').order('created_at', { ascending:false }),
     sb.from('people_lists').select('phone,kind,full_name'),
     sb.from('support_messages').select('id', { count: 'exact', head: true }).eq('from_admin', false).eq('read_by_admin', false)
   ]);
@@ -365,30 +372,39 @@ const INTRO = {
 function pollCard(p){
   const nn = S.simNoms.filter(n => n.poll_id === p.id).length, nc = S.candCount[p.id] || 0;
   return `<button class="pollbtn" data-act="open" data-id="${p.id}"><b>${esc(p.title)}</b><br>
-    <span class="pill">${STATUS[p.status]}</span> <span class="small">номинаций: ${nn} · участников: ${nc}</span></button>`;
+    <span class="pill">${STATUS[p.status]}</span>${p.approved === false ? ' <span class="pill" style="color:var(--coral);border-color:var(--coral)">ждёт подтверждения</span>' : ''} <span class="small">номинаций: ${nn} · участников: ${nc}</span></button>`;
 }
 function pendBanner(){
+  if (!can('access')) return '';
   const n = S.people.filter(x => !x.is_test && x.kind === 'pending').length;
   return n ? `<button class="pollbtn" style="border-color:var(--gold);margin-bottom:18px" data-act="openaccess"><b>Ждут допуска: ${n}</b><br><span class="small">Нажмите, чтобы допустить людей на мероприятие</span></button>` : '';
 }
-function listView(){
-  return `<div id="pendbanner">${pendBanner()}</div><div id="msgbanner">${msgBanner()}</div>
-    <h1 style="margin-bottom:18px">Конкурсы</h1>
-    <form id="newpoll" class="sec"><h2>Новый конкурс</h2>
-      <p class="small">Конкурс сам по себе может иметь несколько номинаций и, значит, будет несколько голосований. Это общее название, которое объединяет под собой по смыслу все голосования вечера или праздника.</p>
-      <label for="np-title">Название конкурса</label><input id="np-title" maxlength="120" placeholder="Новый год 2027" required>
-      <button class="btn" type="submit">Создать</button></form>
-    ${S.polls.length ? `<h2 style="margin:28px 0 12px">Ваши конкурсы</h2>${S.polls.map(pollCard).join('')}` : ''}
-    <div class="svc"><h3>Служебное</h3>
-      <div class="tiles">
-        <button class="tile" data-act="openaccess"><b>Допуск людей</b><span>Списки сотрудников и гостей, ожидающие допуска</span></button>
-        <button class="tile" data-act="openpeople"><b>База людей</b><span>Все аккаунты и сброс пароля</span></button>
-        <button class="tile" data-act="openinbox"><b>Сообщения${S.msgUnread ? `<span class="cnt">${S.msgUnread}</span>` : ''}</b><span>Вопросы людей организатору</span></button>
-        <button class="tile" data-act="opensurveys"><b>Опросы</b><span>Рассылки и разбор ответов</span></button>
-        <button class="tile" data-act="opensim"><b>Имитация</b><span>Тестовые аккаунты для репетиции</span></button>
-      </div></div>`;
+function approvalBanner(){
+  const w = S.polls.filter(p => p.approved === false);
+  return isAdmin() && w.length ? `<div class="sec" style="border-color:var(--gold)"><b>Конкурсы ждут вашего подтверждения: ${w.length}</b>
+    ${w.map(p => { const au = S.people.find(x => x.id === p.created_by); return `<button class="pollbtn" style="margin:10px 0 0" data-act="open" data-id="${p.id}"><b>${esc(p.title)}</b><br><span class="small">создал(а): ${esc(au ? au.display_name : 'куратор')}</span></button>`; }).join('')}</div>` : '';
 }
-const nextBtn = k => { const i = TABS.findIndex(x => x[0] === k); return i < TABS.length - 1 ? `<button class="btn" data-act="tab" data-tab="${TABS[i+1][0]}">Далее: ${TABS[i+1][1].slice(3)} →</button>` : ''; };
+function listView(){
+  const tiles = [
+    can('access')   && ['openaccess', 'Допуск людей', 'Списки сотрудников и гостей, ожидающие допуска', ''],
+    can('people')   && ['openpeople', 'База людей', 'Все аккаунты, сброс пароля, блокировки', ''],
+    can('messages') && ['openinbox', 'Сообщения', 'Вопросы людей организатору', S.msgUnread ? `<span class="cnt">${S.msgUnread}</span>` : ''],
+    can('surveys')  && ['opensurveys', 'Опросы', 'Рассылки и разбор ответов', ''],
+    isAdmin()       && ['opensim', 'Имитация', 'Тестовые аккаунты для репетиции', ''],
+    isAdmin()       && ['openstaff', 'Кураторы и журнал', 'Права кураторов и журнал всех действий', '']
+  ].filter(Boolean);
+  return `<div id="pendbanner">${pendBanner()}</div><div id="msgbanner">${msgBanner()}</div>${approvalBanner()}
+    <h1 style="margin-bottom:18px">Конкурсы</h1>
+    ${can('contests') ? `<form id="newpoll" class="sec"><h2>Новый конкурс</h2>
+      <p class="small">Конкурс сам по себе может иметь несколько номинаций и, значит, будет несколько голосований. Это общее название, которое объединяет под собой по смыслу все голосования вечера или праздника.${isAdmin() ? '' : ' Новый конкурс увидят гости только после того, как админ его подтвердит.'}</p>
+      <label for="np-title">Название конкурса</label><input id="np-title" maxlength="120" placeholder="Новый год 2027" required>
+      <button class="btn" type="submit">Создать</button></form>` : ''}
+    ${S.polls.length ? `<h2 style="margin:28px 0 12px">${can('contests') ? 'Ваши конкурсы' : 'Конкурсы'}</h2>${S.polls.map(pollCard).join('')}` : ''}
+    ${tiles.length ? `<div class="svc"><h3>Служебное</h3>
+      <div class="tiles">${tiles.map(([act, t, d, badge]) => `<button class="tile" data-act="${act}"><b>${t}${badge}</b><span>${d}</span></button>`).join('')}</div></div>` : ''}`;
+}
+const tabAllowed = k => k === 'run' ? can('run') : can('contests');
+const nextBtn = k => { const i = TABS.findIndex(x => x[0] === k); return i < TABS.length - 1 && tabAllowed(TABS[i + 1][0]) ? `<button class="btn" data-act="tab" data-tab="${TABS[i+1][0]}">Далее: ${TABS[i+1][1].slice(3)} →</button>` : ''; };
 
 function basicTab(){
   const p = S.poll;
@@ -415,9 +431,9 @@ function basicTab(){
     </form>
     ${brandBlock()}
     ${nextBtn('basic')}
-    <details class="sec" style="border-color:rgba(255,106,92,.45);margin-top:28px"><summary>Опасная зона</summary>
+    ${can('deletes') ? `<details class="sec" style="border-color:rgba(255,106,92,.45);margin-top:28px"><summary>Опасная зона</summary>
       <p class="small" style="margin:10px 0">Удаление стирает конкурс целиком: номинации, участников, все голоса, итоги и заявки. Отменить это нельзя. Если конкурс прошёл и вы хотите сохранить историю, лучше просто оставьте его закрытым.</p>
-      <button class="btn danger" data-act="delpoll">Удалить конкурс</button></details>`;
+      <button class="btn danger" data-act="delpoll">Удалить конкурс</button></details>` : ''}`;
 }
 function appsTab(){
   const p = S.poll;
@@ -433,9 +449,9 @@ function runTab(){
   return `<div class="sec"><h2>Голосование</h2>
       <p class="small" style="margin-bottom:10px">Сейчас: <span class="pill">${STATUS[p.status]}</span></p>
       <div class="row">
-        <button class="btn sm ${p.status==='draft'?'on':'ghost'}" data-act="status" data-v="draft">Черновик</button>
-        <button class="btn sm ${p.status==='open'?'on':'ghost'}" data-act="status" data-v="open">Открыть голосование</button>
-        <button class="btn sm ${p.status==='closed'||p.status==='revealed'?'on':'ghost'}" data-act="status" data-v="closed">Закрыть голосование</button>
+        <button class="btn sm ${p.status==='draft'?'on':'ghost'}" data-act="status" data-v="draft" ${p.approved === false ? 'disabled' : ''}>Черновик</button>
+        <button class="btn sm ${p.status==='open'?'on':'ghost'}" data-act="status" data-v="open" ${p.approved === false ? 'disabled' : ''}>Открыть голосование</button>
+        <button class="btn sm ${p.status==='closed'||p.status==='revealed'?'on':'ghost'}" data-act="status" data-v="closed" ${p.approved === false ? 'disabled' : ''}>Закрыть голосование</button>
       </div>
       <p class="small" style="margin-top:10px">Черновик гости не видят. После закрытия голосовать уже нельзя. Итоги объявляются ниже, в «Живой картине».</p>
       ${p.scheduled_open && p.opens_at ? `<p class="small" style="margin-top:6px">⏰ Откроется автоматически: <b>${fmtDT(p.opens_at)}</b></p>` : ''}
@@ -451,15 +467,21 @@ function runTab(){
       <div id="who"><p class="small">Загрузка…</p></div></details>`;
 }
 function pollView(){
+  if (!tabAllowed(S.tab)) S.tab = (TABS.find(([k]) => tabAllowed(k)) || ['run'])[0];
   const p = S.poll, pend = S.apps.filter(a => a.status === 'pending').length;
   const badge = { noms: S.noms.length, cands: S.cands.length, apps: pend };
-  const tabs = TABS.map(([k, t]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-act="tab" data-tab="${k}">${t}${badge[k] ? `<span class="cnt">${badge[k]}</span>` : ''}</button>`).join('');
+  const tabs = TABS.filter(([k]) => tabAllowed(k)).map(([k, t]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-act="tab" data-tab="${k}">${t}${badge[k] ? `<span class="cnt">${badge[k]}</span>` : ''}</button>`).join('');
   const body = S.tab === 'noms' ? nomsSection() + nextBtn('noms')
     : S.tab === 'cands' ? candsSection() + nextBtn('cands')
     : S.tab === 'apps' ? appsTab()
     : S.tab === 'run' ? runTab() : basicTab();
   return `<button class="link" data-act="back">← Все конкурсы</button>
     <div class="row" style="justify-content:space-between;margin:6px 0 16px"><h1>${esc(p.title)}</h1><span class="pill">${STATUS[p.status]}</span></div>
+    ${p.approved === false ? (isAdmin()
+      ? `<div class="sec" style="border-color:var(--coral)"><b>Конкурс ждёт вашего подтверждения</b>
+          <p class="small" style="margin:6px 0 10px">Его создал(а) ${esc((S.people.find(x => x.id === p.created_by) || {}).display_name || 'куратор')}. Пока вы не подтвердите, гости его не видят, а голосование и приём заявок открыть нельзя.</p>
+          <div class="row"><button class="btn sm" data-act="approve" style="margin-top:0">Подтвердить конкурс</button><button class="btn sm danger" data-act="delpoll" style="margin-top:0">Отклонить и удалить</button></div></div>`
+      : '<p class="note" style="margin-bottom:16px;color:var(--coral)">Конкурс ждёт подтверждения админа. Пока этого нет, гости его не видят, а открыть голосование и приём заявок нельзя.</p>') : ''}
     <div class="tabs">${tabs}</div>
     <p class="small" style="margin-bottom:16px">${INTRO[S.tab] || INTRO.basic}</p>
     ${body}`;
@@ -470,6 +492,7 @@ function render(){
     v.innerHTML = S.screen === 'access' ? `<button class="link" data-act="tolist">← К конкурсам</button><div style="height:10px"></div>${accessHTML()}`
       : S.screen === 'sim' ? `<button class="link" data-act="tolist">← К конкурсам</button><div style="height:10px"></div>${simHTML()}`
       : S.screen === 'inbox' ? inboxHTML()
+      : S.screen === 'staff' ? staffHTML()
       : S.screen === 'people' ? peopleHTML()
       : S.screen === 'surveys' ? surveysHTML()
       : S.screen === 'survey' ? surveyView()
@@ -544,7 +567,7 @@ function nomsSection(){
         <span class="row"><button class="btn sm ghost" data-act="nomup" data-id="${n.id}" ${i === 0 ? 'disabled' : ''} aria-label="Выше">↑</button>
         <button class="btn sm ghost" data-act="nomdown" data-id="${n.id}" ${i === S.noms.length - 1 ? 'disabled' : ''} aria-label="Ниже">↓</button>
         <button class="btn sm ghost" data-act="editnom" data-id="${n.id}">Изменить</button>
-        <button class="btn sm danger" data-act="delnom" data-id="${n.id}">Удалить</button></span></div>`).join('') || '<p class="small">Номинаций пока нет.</p>';
+        ${can('deletes') ? `<button class="btn sm danger" data-act="delnom" data-id="${n.id}">Удалить</button>` : ''}</span></div>`).join('') || '<p class="small">Номинаций пока нет.</p>';
   return `<div class="sec"><h2>Номинации</h2>
     <p class="small" style="margin-bottom:8px">Стрелками меняется порядок: в таком порядке номинации видят гости и проходит церемония.</p>${items}
     <form id="addnom"><label for="n-title">Новая номинация</label><input id="n-title" maxlength="120" placeholder="Например: Самый красивый костюм" required>
@@ -571,7 +594,7 @@ function candsSection(){
          <button class="btn sm ghost" type="button" style="margin-top:14px" data-act="editcancel">Отмена</button></div></form>`
     : `<div class="item"><span>${c.photo_url ? `<img class="thumb" src="${esc(c.photo_url)}" alt="">` : ''}<span class="num">${c.number}</span><b>${esc(c.name)}</b>${c.costume_title ? ` — ${esc(c.costume_title)}` : ''}${pr ? `<br><span class="small">аккаунт: ${esc(pr.display_name)}</span>` : ''}</span>
         <span class="row"><button class="btn sm ghost" data-act="editcand" data-id="${c.id}">Изменить</button>
-        <button class="btn sm danger" data-act="delcand" data-id="${c.id}">Удалить</button></span></div>`; }).join('') || '<p class="small">Участников пока нет.</p>';
+        ${can('deletes') ? `<button class="btn sm danger" data-act="delcand" data-id="${c.id}">Удалить</button>` : ''}</span></div>`; }).join('') || '<p class="small">Участников пока нет.</p>';
   return `<div class="sec"><h2>Участники конкурса</h2>
     <div class="row" style="margin-bottom:14px"><button class="btn sm" data-act="impopen" style="margin-top:0">Импорт конкурсантов</button></div>
     ${S.imp ? importPanel() : ''}${items}
@@ -708,7 +731,7 @@ function importPanel(){
     <div class="row" style="margin-bottom:10px">${filter}<input id="imp-q" placeholder="Поиск" value="${esc(I.q || '')}" style="max-width:220px"><button class="btn sm ghost" data-act="impall" style="margin-top:0">Отметить всех показанных</button></div>
     <div id="imp-list">${impListHTML()}</div>
     <div class="row" style="margin-top:6px"><button class="btn" data-act="impadd">Добавить выбранных (<span id="imp-count">${I.sel.size}</span>)</button>
-      ${I.src === 'items' ? '<button class="btn danger" data-act="libdel">Удалить выбранные из каталога</button>' : ''}
+      ${I.src === 'items' && can('deletes') ? '<button class="btn danger" data-act="libdel">Удалить выбранные из каталога</button>' : ''}
       <button class="btn ghost" data-act="impclose">Закрыть импорт</button></div>${lib}</div>`;
 }
 
@@ -718,7 +741,7 @@ async function loadMsgs(){
   S.msgUnread = S.msgs.filter(m => !m.from_admin && !m.read_by_admin).length;
 }
 function msgBanner(){
-  return S.msgUnread ? `<button class="pollbtn" style="border-color:var(--gold);margin-bottom:18px" data-act="openinbox"><b>Новые сообщения: ${S.msgUnread}</b><br><span class="small">Нажмите, чтобы прочитать и ответить</span></button>` : '';
+  return can('messages') && S.msgUnread ? `<button class="pollbtn" style="border-color:var(--gold);margin-bottom:18px" data-act="openinbox"><b>Новые сообщения: ${S.msgUnread}</b><br><span class="small">Нажмите, чтобы прочитать и ответить</span></button>` : '';
 }
 function threads(){
   const map = new Map();
@@ -744,10 +767,10 @@ function threadHTML(){
   const t = threads().find(x => x.phone === S.thread) || { name: null, msgs: [] };
   const acc = S.people.find(x => x.phone === S.thread);
   const actions = acc && !acc.is_admin && !acc.is_test ? `<div class="row" style="margin:8px 0 6px">
-      <button class="btn sm" data-act="setkind" data-id="${acc.id}" data-k="company">Сотрудник</button>
+      ${can('access') ? `<button class="btn sm" data-act="setkind" data-id="${acc.id}" data-k="company">Сотрудник</button>
       <button class="btn sm ghost" data-act="setkind" data-id="${acc.id}" data-k="guest">Гость</button>
-      <button class="btn sm ghost" data-act="setkind" data-id="${acc.id}" data-k="pending">Вернуть в очередь</button>
-      <button class="btn sm danger" data-act="delperson" data-id="${acc.id}">Удалить аккаунт</button></div>
+      <button class="btn sm ghost" data-act="setkind" data-id="${acc.id}" data-k="pending">Вернуть в очередь</button>` : ''}
+      ${can('deletes') ? `<button class="btn sm danger" data-act="delperson" data-id="${acc.id}">Удалить аккаунт</button>` : ''}</div>
       <p class="small">Быстрые действия с аккаунтом. «Удалить аккаунт» даёт человеку зарегистрироваться заново, например, с новым PIN.</p>` : '';
   return `<button class="link" data-act="threadback">← Все сообщения</button>
     <h1 style="margin:10px 0 4px">${esc(acc ? acc.display_name : (t.name || 'Без аккаунта'))}</h1>
@@ -775,18 +798,21 @@ async function refreshInbox(){
 
 /* ---------- база людей: все аккаунты и сброс пароля ---------- */
 const fmtDay = iso => new Date(iso).toLocaleDateString('ru-RU');
-async function loadPeopleBase(){ const { data } = await sb.rpc('admin_people'); S.ppl = data || []; }
+async function loadPeopleBase(){
+  const [pp, bl] = await Promise.all([sb.rpc('admin_people'), sb.from('blocked_people').select('*').order('created_at', { ascending: false })]);
+  S.ppl = pp.data || []; S.blocked = bl.data || [];
+}
 function pplRows(){
   const q = (S.pplQ || '').trim().toLowerCase(), k = S.pplKind;
-  return S.ppl.filter(x => (!k || (k === 'admin' ? x.is_admin : k === 'test' ? x.is_test : (!x.is_admin && !x.is_test && x.kind === k)))
+  return S.ppl.filter(x => (!k || (k === 'admin' ? x.is_admin : k === 'curator' ? x.is_curator : k === 'test' ? x.is_test : (!x.is_admin && !x.is_test && x.kind === k)))
     && (!q || (x.display_name + ' ' + x.phone).toLowerCase().includes(q)));
 }
 function pplListHTML(){
   const rows = pplRows(), CAP = 300;
   return `<p class="small" style="margin-bottom:8px">Показано: ${rows.length} из ${S.ppl.length}</p>` + (rows.slice(0, CAP).map(x => `<div class="item"><span>
-      <b>${esc(x.display_name)}</b> ${x.is_admin ? '<span class="pill">админ</span>' : x.is_test ? '<span class="pill">TEST</span>' : `<span class="pill">${KIND[x.kind] || x.kind}</span>`}${x.must_change_pwd ? ' <span class="pill" style="color:var(--coral);border-color:var(--coral)">временный пароль</span>' : ''}<br>
+      <b>${esc(x.display_name)}</b> ${x.is_admin ? '<span class="pill">админ</span>' : x.is_test ? '<span class="pill">TEST</span>' : `<span class="pill">${KIND[x.kind] || x.kind}</span>`}${x.is_curator ? ' <span class="pill">куратор</span>' : ''}${x.must_change_pwd ? ' <span class="pill" style="color:var(--coral);border-color:var(--coral)">временный пароль</span>' : ''}<br>
       <span class="small">+${esc(x.phone)} · зарегистрирован ${fmtDay(x.created_at)} · последний вход: ${x.last_sign_in_at ? fmtSec(x.last_sign_in_at) : 'не входил(а)'}</span></span>
-      ${x.is_admin ? '' : `<button class="btn sm ghost" data-act="resetpw" data-id="${x.id}" data-name="${esc(x.display_name)}">Сбросить пароль</button>`}</div>`).join('') || '<p class="small">Никого не найдено.</p>')
+      ${x.is_admin || (x.is_curator && !isAdmin()) ? '' : `<span class="row"><button class="btn sm ghost" data-act="resetpw" data-id="${x.id}" data-name="${esc(x.display_name)}">Сбросить пароль</button>${can('deletes') && !x.is_test ? `<button class="btn sm danger" data-act="rmopen" data-id="${x.id}" data-name="${esc(x.display_name)}" data-phone="${esc(x.phone)}">Удалить…</button>` : ''}</span>`}</div>`).join('') || '<p class="small">Никого не найдено.</p>')
     + (rows.length > CAP ? `<p class="small">Показаны первые ${CAP}. Уточните поиск.</p>` : '');
 }
 function peopleHTML(){
@@ -795,9 +821,103 @@ function peopleHTML(){
     <p class="small" style="margin-bottom:10px">Все, кто зарегистрирован на сайте: ${S.ppl.length} (сотрудники: ${n('company')}, гости: ${n('guest')}, ждут допуска: ${n('pending')}, отклонены: ${n('rejected')}).</p>
     <p class="small" style="margin-bottom:14px">«Сбросить пароль» ставит временный пароль <b>123123123</b>, сразу выводит человека из аккаунта на всех устройствах, а при следующем входе сайт заставит его придумать новый пароль. Пока он этого не сделал, в аккаунт может войти любой, кто знает его номер, поэтому сообщайте временный пароль только самому человеку.</p>
     <div class="row" style="margin-bottom:12px">
-      <select id="ppl-kind" class="sm"><option value="">Все</option><option value="company" ${S.pplKind === 'company' ? 'selected' : ''}>Сотрудники</option><option value="guest" ${S.pplKind === 'guest' ? 'selected' : ''}>Гости</option><option value="pending" ${S.pplKind === 'pending' ? 'selected' : ''}>Ждут допуска</option><option value="rejected" ${S.pplKind === 'rejected' ? 'selected' : ''}>Отклонённые</option><option value="admin" ${S.pplKind === 'admin' ? 'selected' : ''}>Админы</option><option value="test" ${S.pplKind === 'test' ? 'selected' : ''}>Тестовые</option></select>
+      <select id="ppl-kind" class="sm"><option value="">Все</option><option value="company" ${S.pplKind === 'company' ? 'selected' : ''}>Сотрудники</option><option value="guest" ${S.pplKind === 'guest' ? 'selected' : ''}>Гости</option><option value="pending" ${S.pplKind === 'pending' ? 'selected' : ''}>Ждут допуска</option><option value="rejected" ${S.pplKind === 'rejected' ? 'selected' : ''}>Отклонённые</option><option value="admin" ${S.pplKind === 'admin' ? 'selected' : ''}>Админы</option><option value="curator" ${S.pplKind === 'curator' ? 'selected' : ''}>Кураторы</option><option value="test" ${S.pplKind === 'test' ? 'selected' : ''}>Тестовые</option></select>
       <input id="ppl-q" placeholder="Поиск по имени или номеру" value="${esc(S.pplQ || '')}" style="max-width:260px"></div>
-    <div class="sec" id="ppl-list">${pplListHTML()}</div>`;
+    ${rmPanel()}
+    <div class="sec" id="ppl-list">${pplListHTML()}</div>
+    ${blockedHTML()}`;
+}
+
+/* ---------- удаление человека и блокировка повторной регистрации ---------- */
+function rmPanel(){
+  const r = S.rm; if (!r) return '';
+  return `<form id="rmform" class="sec" style="border-color:rgba(255,106,92,.55)"><h2>Удалить аккаунт</h2>
+    <p><b>${esc(r.name)}</b> · +${esc(r.phone)}</p>
+    <p class="small" style="margin:6px 0 10px">Аккаунт, голоса этого человека и его участие в конкурсах будут удалены, а сам он сразу выйдет из аккаунта. Действие попадёт в журнал.</p>
+    <label style="font-weight:400"><input type="checkbox" id="rm-phone" checked>Запретить повторную регистрацию с этим номером</label>
+    <label style="font-weight:400"><input type="checkbox" id="rm-name" checked>Запретить регистрацию с таким именем и фамилией (в любом порядке и регистре). Осторожно: однофамильцы тоже не смогут зарегистрироваться</label>
+    <label for="rm-reason">Причина (необязательно, видите только вы)</label><input id="rm-reason" maxlength="300" placeholder="Например: фиктивная регистрация">
+    <div class="row"><button class="btn danger" type="submit">Удалить аккаунт</button><button class="btn ghost" type="button" data-act="rmcancel">Отмена</button></div></form>`;
+}
+function blockedHTML(){
+  if (!S.blocked.length) return '';
+  return `<div class="sec"><h2>Заблокированные для регистрации (${S.blocked.length})</h2>
+    <p class="small" style="margin-bottom:8px">Регистрация с этим номером или с этим именем и фамилией невозможна. Человек увидит отказ и ссылку «написать организатору».</p>
+    ${S.blocked.map(b => `<div class="item"><span><b>${esc(b.name_display || '—')}</b><br><span class="small">${b.phone ? 'номер +' + esc(b.phone) : ''}${b.phone && b.name_norm ? ' · ' : ''}${b.name_norm ? 'по имени и фамилии' : ''}${b.reason ? ' · причина: ' + esc(b.reason) : ''} · ${fmtDay(b.created_at)}</span></span>
+      <button class="btn sm ghost" data-act="unblock" data-id="${b.id}">Разблокировать</button></div>`).join('')}</div>`;
+}
+
+/* ---------- кураторы и журнал действий (только админ) ---------- */
+const PERMS = [
+  ['contests', 'Конкурсы', 'создавать конкурсы (каждый новый ждёт вашего подтверждения), менять номинации, участников, оформление, каталог предметов'],
+  ['run', 'Запуск', 'открывать и закрывать голосование, живая картина, церемония, «кто ещё не проголосовал»'],
+  ['access', 'Допуск людей', 'списки сотрудников и гостей, допуск из лобби, типы людей'],
+  ['people', 'База людей', 'смотреть все аккаунты, сбрасывать пароль, снимать блокировки'],
+  ['deletes', 'Удаление', 'удалять конкурсы, номинации, участников и аккаунты (всё попадает в журнал)'],
+  ['messages', 'Сообщения', 'читать и отвечать на сообщения людей'],
+  ['surveys', 'Опросы', 'создавать и рассылать опросы, видеть итоговые ответы'],
+  ['surveys_tech', 'Опросы: детализация', 'время открытий, черновики, стёртые варианты, время заполнения'],
+  ['ballots', 'Кто за кого', 'видеть, кто за кого проголосовал']
+];
+const PERM_DEFAULT = { contests: true, run: true, access: true, messages: true, surveys: true };
+const ACT = { insert: 'создал(а)', update: 'изменил(а)', delete: 'удалил(а)', 'contest.approve': 'подтвердил(а) конкурс', 'contest.reveal': 'объявил(а) итоги', 'contest.hide': 'скрыл(а) итоги',
+  'ceremony.start': 'запустил(а) церемонию', 'person.remove': 'удалил(а) аккаунт', 'person.reset_password': 'сбросил(а) пароль', 'person.set_kind': 'сменил(а) тип человека', 'person.unblock': 'снял(а) блокировку',
+  'people_list.add': 'загрузил(а) список допуска', 'people_list.clear': 'очистил(а) список допуска', 'application.review': 'рассмотрел(а) заявку', 'support.reply': 'ответил(а) в сообщениях',
+  'survey.send': 'разослал(а) опрос', 'curator.set': 'назначил(а) куратора или изменил(а) права', 'curator.remove': 'снял(а) роль куратора' };
+const ENT = { polls: 'конкурс', nominations: 'номинация', candidates: 'участник', surveys: 'опрос', survey_options: 'вариант опроса', library_items: 'предмет каталога',
+  profiles: 'человек', blocked_people: 'блокировка', people_lists: 'список допуска', applications: 'заявка', support_messages: 'сообщения' };
+async function loadAudit(){ const { data } = await sb.from('audit_log').select('*').order('at', { ascending: false }).limit(500); S.audit = data || []; }
+function curatorsHTML(){
+  const cur = S.people.filter(x => x.is_curator);
+  const cand = S.people.filter(x => !x.is_admin && !x.is_curator && !x.is_test && ['company', 'guest'].includes(x.kind));
+  return `<p class="small" style="margin-bottom:14px">Куратор: помощник организатора. Видит и делает только то, что вы ему отметили. Все его действия записываются в журнал, а созданные им конкурсы ждут вашего подтверждения. Права проверяет сервер, а не только страница.</p>
+    <form id="addcur" class="sec"><h2>Назначить куратора</h2>
+      <label for="ac-who">Кого назначить (из зарегистрированных)</label>
+      <select id="ac-who">${cand.map(x => `<option value="${x.id}">${esc(x.display_name)} (+${esc(x.phone)})</option>`).join('') || '<option value="">Нет подходящих людей</option>'}</select>
+      <p class="small" style="margin-top:6px">Сначала включены безопасные права: конкурсы, запуск, допуск, сообщения и опросы (без технической детализации). Остальное вы добавляете сами.</p>
+      <button class="btn" type="submit" ${cand.length ? '' : 'disabled'}>Назначить куратором</button></form>
+    ${cur.map(c => `<form class="sec" id="curform-${c.id}"><h3>${esc(c.display_name)} <span class="pill">куратор</span></h3><p class="small" style="margin-bottom:8px">+${esc(c.phone)}</p>
+      ${PERMS.map(([k, t, d]) => `<label style="font-weight:400;margin:8px 0"><input type="checkbox" data-perm="${k}" ${c.perms && c.perms[k] ? 'checked' : ''}><b>${t}</b>: <span class="small">${d}</span></label>`).join('')}
+      <div class="row"><button class="btn sm" type="submit">Сохранить права</button><button class="btn sm danger" type="button" data-act="rmcur" data-id="${c.id}">Снять роль куратора</button></div></form>`).join('') || '<p class="small">Кураторов пока нет.</p>'}`;
+}
+const fmtV = v => v === null || v === undefined ? 'пусто' : typeof v === 'object' ? JSON.stringify(v) : String(v).slice(0, 80);
+function auditSummary(e){
+  const d = e.details || {};
+  if (e.action === 'update') return Object.entries(d).map(([k, v]) => `${k}: ${fmtV(v[0])} → ${fmtV(v[1])}`).join('; ');
+  if (e.action === 'insert' || e.action === 'delete') return d.title || d.name || d.text || '';
+  return [d.name, d.phone && '+' + d.phone, d.count != null && 'записей: ' + d.count, d.to && 'теперь: ' + d.to, d.reason && 'причина: ' + d.reason, d.approve != null && (d.approve ? 'одобрена' : 'отклонена'),
+          d.perms && 'права: ' + Object.keys(d.perms).filter(k => d.perms[k]).join(', ')].filter(Boolean).join(' · ');
+}
+function auditRows(){
+  const F = S.auditF, q = (F.q || '').trim().toLowerCase();
+  return S.audit.filter(e => (!F.role || e.actor_role === F.role) && (!F.actor || e.actor_id === F.actor) && (!F.entity || e.entity === F.entity)
+    && (!q || (e.actor_name + ' ' + (ACT[e.action] || e.action) + ' ' + auditSummary(e)).toLowerCase().includes(q)));
+}
+function auditListHTML(){
+  const rows = auditRows();
+  return `<p class="small" style="margin-bottom:8px">Показано: ${rows.length} из ${S.audit.length} (последние 500 действий)</p>` + (rows.slice(0, 300).map(e => `<div class="item" style="display:block">
+    <div class="row" style="justify-content:space-between"><span><b>${esc(e.actor_name || '—')}</b> <span class="pill">${e.actor_role === 'curator' ? 'куратор' : 'админ'}</span> ${esc(ACT[e.action] || e.action)}${ENT[e.entity] ? ` <span class="small">(${ENT[e.entity]})</span>` : ''}</span><span class="small">${fmtSec(e.at)}</span></div>
+    ${auditSummary(e) ? `<div class="small" style="margin-top:4px;overflow-wrap:anywhere">${esc(auditSummary(e))}</div>` : ''}
+    <details><summary class="small">Подробности</summary><pre style="white-space:pre-wrap;font-size:12px;color:var(--mute);margin:6px 0 0">${esc(JSON.stringify(e.details, null, 2))}</pre></details></div>`).join('') || '<p class="small">Записей нет.</p>');
+}
+function auditHTML(){
+  const actors = [...new Map(S.audit.map(e => [e.actor_id, e.actor_name])).entries()];
+  const ents = [...new Set(S.audit.map(e => e.entity).filter(Boolean))];
+  const F = S.auditF;
+  return `<p class="small" style="margin-bottom:12px">Все действия кураторов и ваши: что создано, что изменено (было → стало), что удалено, кто и когда. Видите только вы.</p>
+    <div class="row" style="margin-bottom:12px">
+      <select id="au-role" class="sm"><option value="">Все</option><option value="curator" ${F.role === 'curator' ? 'selected' : ''}>Только кураторы</option><option value="admin" ${F.role === 'admin' ? 'selected' : ''}>Только админ</option></select>
+      <select id="au-actor" class="sm"><option value="">Все люди</option>${actors.map(([id, n]) => `<option value="${id}" ${F.actor === id ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+      <select id="au-entity" class="sm"><option value="">Всё</option>${ents.map(x => `<option value="${x}" ${F.entity === x ? 'selected' : ''}>${ENT[x] || x}</option>`).join('')}</select>
+      <input id="au-q" placeholder="Поиск" value="${esc(F.q || '')}" style="max-width:200px"><button class="btn sm ghost" data-act="auditrefresh" style="margin-top:0">Обновить</button></div>
+    <div class="sec" id="au-list">${auditListHTML()}</div>`;
+}
+function staffHTML(){
+  return `<button class="link" data-act="tolist">← К конкурсам</button><h1 style="margin:10px 0 14px">Кураторы и журнал</h1>
+    <div class="tabs" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))">
+      <button class="tab ${S.staffTab === 'cur' ? 'on' : ''}" data-act="stafftab" data-tab="cur">Кураторы</button>
+      <button class="tab ${S.staffTab === 'log' ? 'on' : ''}" data-act="stafftab" data-tab="log">Журнал действий</button></div>
+    ${S.staffTab === 'log' ? auditHTML() : curatorsHTML()}`;
 }
 
 /* ---------- опросы ---------- */
@@ -816,10 +936,10 @@ const words = t => (String(t || '').toLowerCase().match(/[a-zа-яё]{3,}/gi) ||
 async function loadSurveys(){
   const [sv, rc, rs] = await Promise.all([
     sb.from('surveys').select('*').order('created_at', { ascending: false }),
-    fetchAll(() => sb.from('survey_recipients').select('survey_id,first_opened_at').order('survey_id').order('profile_id')),
+    can('surveys_tech') ? fetchAll(() => sb.from('survey_recipients').select('survey_id,first_opened_at').order('survey_id').order('profile_id')) : Promise.resolve([]),
     fetchAll(() => sb.from('survey_responses').select('survey_id,id').order('id'))
   ]);
-  S.svs = sv.data || []; S.svCnt = {};
+  S.svs = sv.data || []; S.svCnt = {}; S.svTech = can('surveys_tech');
   const c = id => S.svCnt[id] = S.svCnt[id] || { sent: 0, opened: 0, answered: 0 };
   rc.forEach(r => { const x = c(r.survey_id); x.sent++; if (r.first_opened_at) x.opened++; });
   rs.forEach(r => { c(r.survey_id).answered++; });
@@ -829,10 +949,11 @@ async function loadSurveyData(){
   const [svr, opts, rec, resp, ev] = await Promise.all([
     sb.from('surveys').select('*').eq('id', id).single(),
     sb.from('survey_options').select('*').eq('survey_id', id).order('sort_order').order('id'),
-    fetchAll(() => sb.from('survey_recipients').select('*').eq('survey_id', id).order('sent_at').order('profile_id')),
+    can('surveys_tech') ? fetchAll(() => sb.from('survey_recipients').select('*').eq('survey_id', id).order('sent_at').order('profile_id')) : sb.rpc('survey_overview', { p_survey: id }).then(r => r.data || []),
     fetchAll(() => sb.from('survey_responses').select('*').eq('survey_id', id).order('submitted_at').order('id')),
-    fetchAll(() => sb.from('survey_events').select('*').eq('survey_id', id).order('created_at').order('id'))
+    can('surveys_tech') ? fetchAll(() => sb.from('survey_events').select('*').eq('survey_id', id).order('created_at').order('id')) : Promise.resolve([])
   ]);
+  S.svTech = can('surveys_tech');
   S.sv = svr.data || S.sv; S.svOpts = opts.data || []; S.svRecips = rec; S.svResp = resp; S.svEv = ev;
 }
 async function openSurvey(id, tab){
@@ -847,7 +968,7 @@ function surveysHTML(){
     <form id="svnew" class="sec"><h2>Новый опрос</h2><label for="svn-title">Название</label>
       <input id="svn-title" maxlength="200" placeholder="Придёте ли вы на новогодний вечер?" required><button class="btn" type="submit">Создать</button></form>
     ${S.svs.length ? `<h2 style="margin:24px 0 12px">Ваши опросы</h2>${S.svs.map(x => { const c = S.svCnt[x.id] || { sent: 0, opened: 0, answered: 0 };
-      return `<button class="pollbtn" data-act="svopen" data-id="${x.id}"><b>${esc(x.title)}</b><br><span class="pill">${SV_ST[x.status]}</span> <span class="small">получателей: ${c.sent} · открыли: ${c.opened} · ответили: ${c.answered}</span></button>`; }).join('')}` : ''}`;
+      return `<button class="pollbtn" data-act="svopen" data-id="${x.id}"><b>${esc(x.title)}</b><br><span class="pill">${SV_ST[x.status]}</span> <span class="small">${S.svTech ? `получателей: ${c.sent} · открыли: ${c.opened} · ответили: ${c.answered}` : `ответили: ${c.answered}`}</span></button>`; }).join('')}` : ''}`;
 }
 function surveyView(){
   const s = S.sv;
@@ -877,9 +998,9 @@ function svEditTab(){
       ${opts.map((o, i) => `<div class="item"><span><span class="num">${i + 1}</span>${esc(o.text)}</span><button class="btn sm danger" data-act="delopt" data-id="${o.id}">Удалить</button></div>`).join('') || '<p class="small">Вариантов пока нет. Можно оставить только «свой вариант».</p>'}
       <form id="addopt"><label for="opt-text">Новый вариант</label><input id="opt-text" maxlength="200" placeholder="Например: Да, приду" required><button class="btn" type="submit">Добавить</button></form></div>
     <button class="btn" data-act="svtab" data-tab="send">Далее: Кому отправить →</button>
-    <details class="sec" style="border-color:rgba(255,106,92,.45);margin-top:28px"><summary>Опасная зона</summary>
+    ${can('deletes') ? `<details class="sec" style="border-color:rgba(255,106,92,.45);margin-top:28px"><summary>Опасная зона</summary>
       <p class="small" style="margin:10px 0">Удаление стирает опрос целиком, вместе с ответами и журналом. Отменить это нельзя.</p>
-      <button class="btn danger" data-act="svdel">Удалить опрос</button></details>`;
+      <button class="btn danger" data-act="svdel">Удалить опрос</button></details>` : ''}`;
 }
 function svPeopleRows(){
   const q = (S.svQ || '').trim().toLowerCase();
@@ -951,26 +1072,31 @@ function svResultsTab(){
     : s.status === 'closed' ? '<button class="btn sm" data-act="svstatus" data-v="open">Открыть снова</button>' : '';
   return `<div class="sec"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Сводка</h2>
       <span class="row"><button class="btn sm ghost" data-act="svrefresh" style="margin-top:0">Обновить</button>${statusBtn}</span></div>
-    <p style="margin-top:12px">Получили: <b>${n}</b> · открыли: <b>${opened}</b> · ответили: <b>${ans}</b> · не открывали: <b>${n - opened}</b> · открыли, но не ответили: <b>${opened - ans}</b></p>
+    <p style="margin-top:12px">${S.svTech ? `Получили: <b>${n}</b> · открыли: <b>${opened}</b> · ответили: <b>${ans}</b> · не открывали: <b>${n - opened}</b> · открыли, но не ответили: <b>${opened - ans}</b>` : `Получили: <b>${n}</b> · ответили: <b>${ans}</b> · не ответили: <b>${n - ans}</b>`}</p>
     ${S.svOpts.length ? `<div style="margin-top:14px">${S.svOpts.map(o => `<div class="res"><i style="width:${(cnt[o.id] || 0) / max * 100}%"></i><span>${esc(o.text)}</span><b>${cnt[o.id] || 0} · ${pct(cnt[o.id] || 0)}%</b></div>`).join('')}</div>` : ''}
-    <div class="row" style="margin-top:6px"><button class="btn sm ghost" data-act="svcsv">Скачать ответы (CSV)</button><button class="btn sm ghost" data-act="svevcsv">Скачать журнал действий (CSV)</button></div></div>
+    <div class="row" style="margin-top:6px"><button class="btn sm ghost" data-act="svcsv">Скачать ответы (CSV)</button>${S.svTech ? '<button class="btn sm ghost" data-act="svevcsv">Скачать журнал действий (CSV)</button>' : ''}</div></div>
     ${s.allow_custom ? `<div class="sec"><h2>Свои варианты (итоговые)</h2>${customs.map(x => `<div class="item"><span><b>${esc(x.name)}</b><br>«${esc(x.resp.custom_text)}»</span><span class="small">${fmtSec(x.resp.submitted_at)}</span></div>`).join('') || '<p class="small">Пока никто не написал своё.</p>'}</div>
     <div class="sec"><h2>Частые слова</h2>
-      <p class="small" style="margin-bottom:10px">Слова из итоговых ответов и из всего, что люди писали в поле, включая стёртое. Число: сколько людей использовали слово. Красная рамка: слово встречалось <b>только в стёртом тексте</b>.</p>
+      <p class="small" style="margin-bottom:10px">${S.svTech ? 'Слова из итоговых ответов и из всего, что люди писали в поле, включая стёртое.' : 'Слова из итоговых ответов.'} Число: сколько людей использовали слово. Красная рамка: слово встречалось <b>только в стёртом тексте</b>.</p>
       <div class="row">${ws.map(x => `<span class="pill" style="${x.onlyErased ? 'color:var(--coral);border-color:var(--coral)' : ''}">${esc(x.w)} · ${x.n}</span>`).join('') || '<span class="small">Пока нет данных.</span>'}</div></div>` : ''}
     <div class="sec"><h2>По людям</h2>
-      ${people.map(x => `<details style="margin-bottom:8px"><summary>${esc(x.name)} · ${x.resp ? 'ответил(а) ' + fmtSec(x.resp.submitted_at) : x.r.first_opened_at ? 'открыл(а), не ответил(а)' : 'не открывал(а)'}${x.erased.length ? ` · стёртых вариантов: ${x.erased.length}` : ''}</summary>
+      ${(S.svTech ? people.map(x => `<details style="margin-bottom:8px"><summary>${esc(x.name)} · ${x.resp ? 'ответил(а) ' + fmtSec(x.resp.submitted_at) : x.r.first_opened_at ? 'открыл(а), не ответил(а)' : 'не открывал(а)'}${x.erased.length ? ` · стёртых вариантов: ${x.erased.length}` : ''}</summary>
         <div class="small" style="margin:8px 0">+${esc(x.phone)} · отправлен ${fmtSec(x.r.sent_at)} · первое открытие ${fmtSec(x.r.first_opened_at)} · открытий формы: ${x.opens} · время заполнения: ${fmtDur(x.secs)}</div>
         ${x.resp ? `<p style="margin:6px 0 10px">Ответ: ${x.answer.map(esc).join('; ') || '—'}</p>` : ''}
         ${x.erased.length ? `<p class="small" style="margin-bottom:8px;color:var(--coral)">Писал(а), но не оставил(а) в ответе: ${x.erased.map(t => '«' + esc(t) + '»').join(', ')}</p>` : ''}
-        ${svTimeline(x)}</details>`).join('') || '<p class="small">Опрос ещё никому не отправлен.</p>'}</div>`;
+        ${svTimeline(x)}</details>`).join('') : people.map(x => `<div class="item"><span><b>${esc(x.name)}</b><br><span class="small">+${esc(x.phone)} · ${x.resp ? 'ответил(а) ' + fmtSec(x.resp.submitted_at) : 'не ответил(а)'}</span></span><span class="small" style="text-align:right">${x.answer.map(esc).join('; ')}</span></div>`).join('')) || '<p class="small">Опрос ещё никому не отправлен.</p>'}</div>`;
 }
 function svCsv(kind){
   const { people } = svBuild();
   if (kind === 'answers') {
+    const optT = x => x.resp ? x.resp.option_ids.map(id => (S.svOpts.find(o => o.id === id) || {}).text || '').join('; ') : '';
+    if (!S.svTech) {
+      downloadCSV(`опрос-ответы.csv`, [['Имя', 'Телефон', 'Отправлен', 'Ответ отправлен', 'Выбранные варианты', 'Свой вариант'],
+        ...people.map(x => [x.name, '+' + x.phone, fmtSec(x.r.sent_at), x.resp ? fmtSec(x.resp.submitted_at) : '', optT(x), x.final])]);
+      return;
+    }
     downloadCSV(`опрос-ответы.csv`, [['Имя', 'Телефон', 'Отправлен', 'Первое открытие', 'Открытий формы', 'Ответ отправлен', 'Время заполнения, с', 'Выбранные варианты', 'Свой вариант', 'Стёртые варианты'],
-      ...people.map(x => [x.name, '+' + x.phone, fmtSec(x.r.sent_at), fmtSec(x.r.first_opened_at), x.opens, x.resp ? fmtSec(x.resp.submitted_at) : '', x.secs ?? '',
-        x.resp ? x.resp.option_ids.map(id => (S.svOpts.find(o => o.id === id) || {}).text || '').join('; ') : '', x.final, x.erased.join(' | ')])]);
+      ...people.map(x => [x.name, '+' + x.phone, fmtSec(x.r.sent_at), fmtSec(x.r.first_opened_at), x.opens, x.resp ? fmtSec(x.resp.submitted_at) : '', x.secs ?? '', optT(x), x.final, x.erased.join(' | ')])]);
   } else {
     const nm = id => { const p = S.people.find(x => x.id === id) || {}; return [p.display_name || '', p.phone ? '+' + p.phone : '']; };
     downloadCSV(`опрос-журнал.csv`, [['Имя', 'Телефон', 'Событие', 'Текст', 'Время'],
@@ -1005,12 +1131,12 @@ function accessHTML(){
     ? `<div class="item"><span><b>${esc(x.display_name)}</b> <span class="pill">админ</span><br><span class="small">${esc(x.phone)}</span></span></div>`
     : `<div class="item"><span><b>${esc(x.display_name)}</b><br><span class="small">${esc(x.phone)}${listName(x.phone) ? ' · в списке: ' + esc(listName(x.phone)) : ''}</span></span>
        <span class="row"><select class="sm" data-kindsel="${x.id}">${Object.entries(KIND).map(([k,t]) => `<option value="${k}" ${x.kind===k?'selected':''}>${t}</option>`).join('')}</select>
-       <button class="btn sm danger" data-act="delperson" data-id="${x.id}">Удалить</button></span></div>`).join('');
+       ${can('deletes') ? `<button class="btn sm danger" data-act="delperson" data-id="${x.id}">Удалить</button>` : ''}</span></div>`).join('');
   const rejected = real.filter(x => x.kind === 'rejected');
   const rejBlock = rejected.length ? `<details style="margin-top:12px"><summary>Отклонённые (${rejected.length})</summary>
     ${rejected.map(x => `<div class="item"><span><b>${esc(x.display_name)}</b><br><span class="small">+${esc(x.phone)}</span></span>
       <span class="row"><button class="btn sm" data-act="setkind" data-id="${x.id}" data-k="pending">Вернуть в очередь</button>
-      <button class="btn sm danger" data-act="delperson" data-id="${x.id}">Удалить</button></span></div>`).join('')}
+      ${can('deletes') ? `<button class="btn sm danger" data-act="delperson" data-id="${x.id}">Удалить</button>` : ''}</span></div>`).join('')}
     <p class="small" style="margin-top:8px">«Вернуть в очередь»: человек снова окажется среди ждущих допуска и сможет войти со своим прежним PIN. «Удалить»: аккаунт стирается, и человек может зарегистрироваться заново, в том числе с новым PIN.</p></details>` : '';
   return `<div class="sec" style="margin-top:14px"><h2>Допуск людей</h2>
     <p class="small">Тип человека определяется по номеру при регистрации. Сотрудники голосуют и подают заявки на участие, гости только голосуют. Тех, кого нет ни в одном списке, вы допускаете вручную ниже. Если имя при регистрации не совпадает с именем в списке («в списке: …»), это повод проверить человека.</p>
@@ -1155,6 +1281,13 @@ document.addEventListener('click', async ev => {
     case 'libtemplate': libTemplate(); return;
     case 'logoclear': $('#b-logo').value = ''; $('#b-logo-info').textContent = 'Логотип будет убран после сохранения.'; brandPreview(); return;
     case 'openpeople': S.screen = 'people'; S.pplQ = ''; S.pplKind = ''; await loadPeopleBase(); render(); window.scrollTo(0, 0); return;
+    case 'rmopen': S.rm = { id, name: t.dataset.name, phone: t.dataset.phone }; render(); window.scrollTo(0, 0); return;
+    case 'rmcancel': S.rm = null; render(); return;
+    case 'unblock': if (confirm('Снять блокировку? Человек снова сможет зарегистрироваться.') && await run(sb.rpc('unblock_person', { p_id: id }), 'Блокировка снята')) { await loadPeopleBase(); render(); } return;
+    case 'openstaff': S.screen = 'staff'; S.staffTab = 'cur'; await loadAccess(); render(); window.scrollTo(0, 0); return;
+    case 'stafftab': S.staffTab = t.dataset.tab; if (S.staffTab === 'log') await loadAudit(); render(); return;
+    case 'auditrefresh': await loadAudit(); render(); return;
+    case 'rmcur': if (confirm('Снять роль куратора? Он станет обычным человеком, а его права обнулятся.') && await run(sb.rpc('remove_curator', { p_profile: id }), 'Роль куратора снята')) { await loadAccess(); render(); } return;
     case 'resetpw':
       if (confirm(`Сбросить пароль для «${t.dataset.name}» на 123123123?\n\nЧеловек будет выведен из аккаунта на всех устройствах, а при следующем входе должен будет придумать новый пароль.`)
           && await run(sb.rpc('reset_password', { p_profile: id }), 'Пароль сброшен на 123123123')) { await loadPeopleBase(); const l = $('#ppl-list'); if (l) l.innerHTML = pplListHTML(); }
@@ -1183,6 +1316,7 @@ document.addEventListener('click', async ev => {
     case 'clearlist': if (confirm('Очистить этот список? Уже допущенные люди останутся допущенными.') && await run(sb.rpc('clear_people_list', { p_kind: t.dataset.kind }), 'Список очищен')) { await loadAccess(); render(); } return;
     case 'delperson': if (confirm('Удалить этот аккаунт вместе с голосами и участием? Человек сможет зарегистрироваться заново.') && await run(sb.rpc('delete_person', { p_profile: id }), 'Аккаунт удалён')) { await loadAccess(); render(); } return;
     case 'appreview': { const ok = t.dataset.ok === '1'; if (await run(sb.rpc('review_application', { p_app: id, p_approve: ok }), ok ? 'Заявка одобрена' : 'Заявка отклонена')) return loadPoll(S.poll.id); return; }
+    case 'approve': if (await run(sb.rpc('approve_contest', { p_poll: S.poll.id }), 'Конкурс подтверждён')) return loadPoll(S.poll.id); return;
     case 'delpoll': {
       const typed = prompt(`Удалить конкурс «${S.poll.title}» вместе со всеми номинациями, участниками и голосами? Это нельзя отменить.\n\nДля подтверждения введите его название:`);
       if (typed === null) return;
@@ -1235,6 +1369,21 @@ document.addEventListener('submit', async ev => {
   if (f === 'newpoll') {
     const d = await run(sb.from('polls').insert({ title: v('#np-title'), status:'draft', privacy:'organizer', created_by: S.uid }).select().single());
     if (d) return loadPoll(d.id);
+  }
+  if (f === 'rmform') {
+    const r = S.rm; if (!r) return;
+    if (await run(sb.rpc('remove_person', { p_profile: r.id, p_block_phone: $('#rm-phone').checked, p_block_name: $('#rm-name').checked, p_reason: v('#rm-reason') || null }), 'Аккаунт удалён')) { S.rm = null; await loadPeopleBase(); render(); window.scrollTo(0, 0); }
+    return;
+  }
+  if (f === 'addcur') {
+    const who = $('#ac-who').value; if (!who) return;
+    if (await run(sb.rpc('set_curator', { p_profile: who, p_perms: PERM_DEFAULT }), 'Куратор назначен')) { await loadAccess(); render(); }
+    return;
+  }
+  if (f.startsWith('curform-')) {
+    const perms = {}; document.querySelectorAll('#' + f + ' [data-perm]').forEach(c => perms[c.dataset.perm] = c.checked);
+    if (await run(sb.rpc('set_curator', { p_profile: f.slice(8), p_perms: perms }), 'Права сохранены')) { await loadAccess(); render(); }
+    return;
   }
   if (f === 'svnew') {
     const d = await run(sb.from('surveys').insert({ title: v('#svn-title'), created_by: S.uid }).select().single());
@@ -1303,6 +1452,7 @@ document.addEventListener('submit', async ev => {
 document.addEventListener('input', ev => {
   const t = ev.target;
   if (t.id === 'imp-q' && S.imp) { S.imp.q = t.value; $('#imp-list').innerHTML = impListHTML(); return; }
+  if (t.id === 'au-q') { S.auditF.q = t.value; $('#au-list').innerHTML = auditListHTML(); return; }
   if (t.id === 'ppl-q') { S.pplQ = t.value; $('#ppl-list').innerHTML = pplListHTML(); return; }
   if (t.id === 'sv-q') { S.svQ = t.value; $('#sv-list').innerHTML = svListHTML(); return; }
   if (t.id && t.id.startsWith('b-')) {
