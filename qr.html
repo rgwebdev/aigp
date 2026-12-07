@@ -33,14 +33,14 @@ h1{font-family:"Unbounded","Arial Black",sans-serif;margin:0;line-height:1.15;fo
 </style>
 </head>
 <body>
-<div class="ver">QR_v.1.002.000</div>
+<div class="ver">QR_v.1.003.000</div>
 <main class="stage">
   <div>
     <img class="logo hide" id="logo" alt="">
-    <div class="k">Голосуем вместе</div>
+    <div class="k" id="kick">Голосуем вместе</div>
     <h1 id="title">Голосование</h1>
     <p class="lead" id="brand-desc" style="margin:2vh 0 0"></p>
-    <p class="lead">Наведите камеру телефона на QR-код, откройте ссылку и отдайте свой голос.</p>
+    <p class="lead" id="lead">Наведите камеру телефона на QR-код, откройте ссылку и отдайте свой голос.</p>
     <p class="url" id="url"></p>
   </div>
   <div class="card" id="card" role="img" aria-label="QR-код со ссылкой на голосование"></div>
@@ -2352,8 +2352,22 @@ var qrcode = function() {
 const SUPABASE_URL = 'https://dbjhzckxldeylzyecnoj.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_w9pOwvbbrqBHAO_YquVNSA__tmKi929';
 const q = new URLSearchParams(location.search);
-const url = q.get('url') || new URL('./', location.href).href;   // по умолчанию: главная страница рядом с этой
-document.getElementById('title').textContent = q.get('title') || 'Голосование';
+const survey = q.get('survey');   // ?survey=ТОКЕН: QR для опроса «через общую страницу» (s.html рядом с этой страницей)
+const url = q.get('url') || (survey ? new URL('s.html?t=' + encodeURIComponent(survey), location.href).href : new URL('./', location.href).href);   // по умолчанию: главная страница рядом с этой
+document.getElementById('title').textContent = q.get('title') || (survey ? 'Опрос' : 'Голосование');
+if (survey) {
+  document.title = 'QR-код для опроса';
+  document.getElementById('kick').textContent = 'Отвечаем вместе';
+  document.getElementById('lead').textContent = 'Наведите камеру телефона на QR-код, откройте ссылку и напишите свой ответ.';
+  document.getElementById('card').setAttribute('aria-label', 'QR-код со ссылкой на опрос');
+  // название и описание опроса (без входа; у черновика их не видно, останется слово «Опрос»)
+  fetch(SUPABASE_URL + '/rest/v1/rpc/public_survey_get', { method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_token: survey }) })
+    .then(r => r.json()).then(a => {
+      const s = Array.isArray(a) && a[0]; if (!s || !s.title) return;
+      if (!q.get('title')) document.getElementById('title').textContent = s.title;
+      if (s.description) document.getElementById('brand-desc').textContent = s.description;
+    }).catch(() => {});
+}
 // ?poll=ID подтягивает название, описание, логотип и цвета конкурса (без входа в аккаунт)
 if (q.get('poll')) {
   fetch(SUPABASE_URL + '/rest/v1/rpc/contest_branding', { method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_poll: q.get('poll') }) })

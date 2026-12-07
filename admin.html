@@ -74,7 +74,7 @@ details.sec>summary{margin:0}
 </style>
 </head>
 <body>
-<div class="ver">Admin_v.1.024.000</div>
+<div class="ver">Admin_v.1.025.000</div>
 <div class="wrap">
 
   <section id="auth" class="hide">
@@ -1058,12 +1058,13 @@ function svPubSendTab(){
     <p class="small" style="margin-bottom:10px">Отправьте эту ссылку в рабочий чат или на почту. Человек открывает её, пишет имя и ответ и нажимает зелёную кнопку. Регистрация и вход не нужны.</p>
     <input id="pub-link" readonly value="${esc(link)}" onclick="this.select()">
     <div class="row"><button class="btn sm" data-act="svcopy" style="margin-top:12px">Скопировать ссылку</button>
-      <a class="btn sm ghost" style="margin-top:12px;text-decoration:none;display:inline-block" href="${esc(link)}" target="_blank" rel="noopener">Открыть страницу ↗</a></div>
+      <a class="btn sm ghost" style="margin-top:12px;text-decoration:none;display:inline-block" href="${esc(link)}" target="_blank" rel="noopener">Открыть страницу ↗</a>
+      <a class="btn sm ghost" style="margin-top:12px;text-decoration:none;display:inline-block" href="qr.html?survey=${encodeURIComponent(s.public_token)}" target="_blank" rel="noopener">QR-код для проектора ↗</a></div>
     <p class="small" style="margin-top:14px">${state}</p>
     ${btn}
     <details style="margin-top:16px"><summary>Как это устроено и что стоит знать</summary>
       <p class="small" style="margin:8px 0">• Имя человек вписывает сам, сайт его не проверяет: вы видите то, что написано.<br>
-      • Ответить можно сколько угодно раз, каждый ответ записывается отдельно. Одинаковый ответ от того же имени в течение минуты второй раз не записывается (защита от двойного нажатия).<br>
+      • Ответить можно сколько угодно раз, каждый ответ записывается отдельно (людям на странице это не сообщается). Одинаковый ответ от того же имени в течение минуты второй раз не записывается (защита от двойного нажатия).<br>
       • Кто знает ссылку, тот может ответить, поэтому отправляйте её только своим. Если ссылка попала не туда, закройте приём ответов.<br>
       • Защита от потока ответов: не больше 120 в минуту и не больше 5000 на опрос.<br>
       • Ответы видите вы и кураторы с правом «Опросы». Удалять отдельные ответы может тот, у кого есть право «Удаление»: это попадает в журнал.</p></details></div>`;
