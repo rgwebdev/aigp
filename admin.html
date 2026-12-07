@@ -74,7 +74,7 @@ details.sec>summary{margin:0}
 </style>
 </head>
 <body>
-<div class="ver">Admin_v.1.022.000</div>
+<div class="ver">Admin_v.1.023.000</div>
 <div class="wrap">
 
   <section id="auth" class="hide">
@@ -193,8 +193,8 @@ document.addEventListener('change', async ev => {
     if (await run(sb.rpc('set_kind', { p_profile: t.dataset.kindsel, p_kind: t.value }), 'Тип изменён')) { await loadAccess(); render(); }
     return;
   }
-  if (!t.id || !t.id.startsWith('a-file-')) return;   // загрузка файла со списком
-  const kind = t.id.slice(7), file = t.files[0]; if (!file) return;
+  if (!t.id || !(t.id.startsWith('a-file-') || t.id === 'pb-file')) return;   // загрузка файла со списком
+  const kind = t.id === 'pb-file' ? 'pb' : t.id.slice(7), file = t.files[0]; if (!file) return;
   let text = '';
   try {
     if (/\.xlsx?$/i.test(file.name)) {
@@ -204,8 +204,10 @@ document.addEventListener('change', async ev => {
     } else text = await file.text();
   } catch { return toast('Не удалось прочитать файл.', true); }
   const { people, skipped } = extractPeople(text);
-  $('#a-list-' + kind).value = people.map(x => x.name ? `${x.name}; ${x.phone}` : x.phone).join('\n');
-  $('#a-info-' + kind).textContent = `Найдено людей: ${people.length}. Строк без номера пропущено: ${skipped}. Проверьте список и нажмите «Добавить в список».`;
+  const listEl = kind === 'pb' ? $('#pb-list') : $('#a-list-' + kind), infoEl = kind === 'pb' ? $('#pb-info') : $('#a-info-' + kind);
+  listEl.value = people.map(x => x.name ? `${x.name}; ${x.phone}` : x.phone).join('\n');
+  const had = kind === 'pb' ? new Set(S.ppl.map(x => x.phone)) : null;
+  infoEl.textContent = `Найдено людей: ${people.length}. Строк без номера пропущено: ${skipped}.${had ? ` Из них уже зарегистрированы: ${people.filter(x => had.has(x.phone)).length}.` : ''} Проверьте список и нажмите «${kind === 'pb' ? 'Добавить в базу' : 'Добавить в список'}».`;
   t.value = '';
 });
 const show = id => ['auth','denied','app'].forEach(x => $('#'+x).classList.toggle('hide', x !== id));
@@ -799,15 +801,16 @@ async function refreshInbox(){
 /* ---------- база людей: все аккаунты и сброс пароля ---------- */
 const fmtDay = iso => new Date(iso).toLocaleDateString('ru-RU');
 async function loadPeopleBase(){
-  const [pp, bl] = await Promise.all([sb.rpc('admin_people'), sb.from('blocked_people').select('*').order('created_at', { ascending: false })]);
-  S.ppl = pp.data || []; S.blocked = bl.data || [];
+  const [pp, bl, pl] = await Promise.all([sb.rpc('admin_people'), sb.from('blocked_people').select('*').order('created_at', { ascending: false }),
+    sb.from('people_lists').select('phone,kind,full_name,added_at').order('added_at', { ascending: false })]);
+  S.ppl = pp.data || []; S.blocked = bl.data || []; S.lists = pl.data || [];
 }
 function pplRows(){
   const q = (S.pplQ || '').trim().toLowerCase(), k = S.pplKind;
   return S.ppl.filter(x => (!k || (k === 'admin' ? x.is_admin : k === 'curator' ? x.is_curator : k === 'test' ? x.is_test : (!x.is_admin && !x.is_test && x.kind === k)))
     && (!q || (x.display_name + ' ' + x.phone).toLowerCase().includes(q)));
 }
-function pplListHTML(){
+function pplRegHTML(){
   const rows = pplRows(), CAP = 300;
   return `<p class="small" style="margin-bottom:8px">Показано: ${rows.length} из ${S.ppl.length}</p>` + (rows.slice(0, CAP).map(x => `<div class="item"><span>
       <b>${esc(x.display_name)}</b> ${x.is_admin ? '<span class="pill">админ</span>' : x.is_test ? '<span class="pill">TEST</span>' : `<span class="pill">${KIND[x.kind] || x.kind}</span>`}${x.is_curator ? ' <span class="pill">куратор</span>' : ''}${x.must_change_pwd ? ' <span class="pill" style="color:var(--coral);border-color:var(--coral)">временный пароль</span>' : ''}<br>
@@ -815,13 +818,39 @@ function pplListHTML(){
       ${x.is_admin || (x.is_curator && !isAdmin()) ? '' : `<span class="row"><button class="btn sm ghost" data-act="resetpw" data-id="${x.id}" data-name="${esc(x.display_name)}">Сбросить пароль</button>${can('deletes') && !x.is_test ? `<button class="btn sm danger" data-act="rmopen" data-id="${x.id}" data-name="${esc(x.display_name)}" data-phone="${esc(x.phone)}">Удалить…</button>` : ''}</span>`}</div>`).join('') || '<p class="small">Никого не найдено.</p>')
     + (rows.length > CAP ? `<p class="small">Показаны первые ${CAP}. Уточните поиск.</p>` : '');
 }
+// люди из списков допуска, которые ещё не зарегистрировались на сайте
+const invitedAll = () => { const reg = new Set(S.ppl.map(x => x.phone)); return S.lists.filter(l => !reg.has(l.phone)); };
+function invitedHTML(){
+  const q = (S.pplQ || '').trim().toLowerCase(), KL = { company: 'Сотрудник', guest: 'Гость' }, CAP = 300;
+  const rows = invitedAll().filter(l => !q || ((l.full_name || '') + ' ' + l.phone).toLowerCase().includes(q));
+  return `<h3 style="margin:18px 0 6px">Ждут регистрации (${rows.length})</h3>
+    <p class="small" style="margin-bottom:8px">Есть в ваших списках, но ещё не зарегистрировались. Как только человек зарегистрируется с этим номером, он сразу получит тип из списка, без ожидания допуска.</p>`
+    + (rows.slice(0, CAP).map(l => `<div class="item"><span><b>${esc(l.full_name || 'Без имени')}</b> <span class="pill">${KL[l.kind] || l.kind}</span><br><span class="small">+${esc(l.phone)} · добавлен ${fmtDay(l.added_at)}</span></span></div>`).join('')
+       || '<p class="small">Все из списков уже зарегистрировались.</p>');
+}
+function pplListHTML(){
+  if (S.pplKind === 'invited') return invitedHTML();
+  return pplRegHTML() + (!S.pplKind && can('access') ? invitedHTML() : '');
+}
+function pbImportHTML(){
+  return `<details class="sec" open><summary>Импорт списка людей</summary>
+    <form id="pbimport" style="margin-top:10px">
+      <p class="small" style="margin-bottom:8px">Загрузите список из Excel или Google Таблиц (CSV), либо вставьте из таблицы: ФИО и номер телефона, столбцы в любом порядке. Люди появятся в базе как «ждут регистрации». Аккаунт они создают сами по своему номеру и сразу получают выбранный тип. Если кто-то из списка уже зарегистрировался и ждал допуска, он допускается автоматически.</p>
+      <label for="pb-kind">Кто в этом списке</label>
+      <select id="pb-kind"><option value="company">Сотрудники</option><option value="guest">Гости</option></select>
+      <label for="pb-file">Файл: Excel (.xlsx) или CSV</label><input id="pb-file" type="file" accept=".csv,.tsv,.txt,.xlsx,.xls">
+      <label for="pb-list">Люди (ФИО; номер)</label><textarea id="pb-list" placeholder="Иван Петров; +7 701 123 45 67"></textarea>
+      <p class="small" id="pb-info" style="margin-top:6px"></p>
+      <button class="btn" type="submit">Добавить в базу</button></form></details>`;
+}
 function peopleHTML(){
   const real = S.ppl.filter(x => !x.is_admin && !x.is_test), n = k => real.filter(x => x.kind === k).length;
   return `<button class="link" data-act="tolist">← К конкурсам</button><h1 style="margin:10px 0 6px">База людей</h1>
-    <p class="small" style="margin-bottom:10px">Все, кто зарегистрирован на сайте: ${S.ppl.length} (сотрудники: ${n('company')}, гости: ${n('guest')}, ждут допуска: ${n('pending')}, отклонены: ${n('rejected')}).</p>
+    <p class="small" style="margin-bottom:10px">Все, кто зарегистрирован на сайте: ${S.ppl.length} (сотрудники: ${n('company')}, гости: ${n('guest')}, ждут допуска: ${n('pending')}, отклонены: ${n('rejected')})${can('access') ? `. Из списков ждут регистрации: ${invitedAll().length}` : ''}.</p>
     <p class="small" style="margin-bottom:14px">«Сбросить пароль» ставит временный пароль <b>123123123</b>, сразу выводит человека из аккаунта на всех устройствах, а при следующем входе сайт заставит его придумать новый пароль. Пока он этого не сделал, в аккаунт может войти любой, кто знает его номер, поэтому сообщайте временный пароль только самому человеку.</p>
+    ${can('access') ? pbImportHTML() : ''}
     <div class="row" style="margin-bottom:12px">
-      <select id="ppl-kind" class="sm"><option value="">Все</option><option value="company" ${S.pplKind === 'company' ? 'selected' : ''}>Сотрудники</option><option value="guest" ${S.pplKind === 'guest' ? 'selected' : ''}>Гости</option><option value="pending" ${S.pplKind === 'pending' ? 'selected' : ''}>Ждут допуска</option><option value="rejected" ${S.pplKind === 'rejected' ? 'selected' : ''}>Отклонённые</option><option value="admin" ${S.pplKind === 'admin' ? 'selected' : ''}>Админы</option><option value="curator" ${S.pplKind === 'curator' ? 'selected' : ''}>Кураторы</option><option value="test" ${S.pplKind === 'test' ? 'selected' : ''}>Тестовые</option></select>
+      <select id="ppl-kind" class="sm"><option value="">Все</option>${can('access') ? `<option value="invited" ${S.pplKind === 'invited' ? 'selected' : ''}>Ждут регистрации</option>` : ''}<option value="company" ${S.pplKind === 'company' ? 'selected' : ''}>Сотрудники</option><option value="guest" ${S.pplKind === 'guest' ? 'selected' : ''}>Гости</option><option value="pending" ${S.pplKind === 'pending' ? 'selected' : ''}>Ждут допуска</option><option value="rejected" ${S.pplKind === 'rejected' ? 'selected' : ''}>Отклонённые</option><option value="admin" ${S.pplKind === 'admin' ? 'selected' : ''}>Админы</option><option value="curator" ${S.pplKind === 'curator' ? 'selected' : ''}>Кураторы</option><option value="test" ${S.pplKind === 'test' ? 'selected' : ''}>Тестовые</option></select>
       <input id="ppl-q" placeholder="Поиск по имени или номеру" value="${esc(S.pplQ || '')}" style="max-width:260px"></div>
     ${rmPanel()}
     <div class="sec" id="ppl-list">${pplListHTML()}</div>
@@ -1369,6 +1398,13 @@ document.addEventListener('submit', async ev => {
   if (f === 'newpoll') {
     const d = await run(sb.from('polls').insert({ title: v('#np-title'), status:'draft', privacy:'organizer', created_by: S.uid }).select().single());
     if (d) return loadPoll(d.id);
+  }
+  if (f === 'pbimport') {
+    const { people } = extractPeople($('#pb-list').value);
+    if (!people.length) return toast('Не нашёл ни одного корректного номера.', true);
+    const n = await run(sb.rpc('add_people', { p_kind: $('#pb-kind').value, p_rows: people }));
+    if (n !== null) { toast('Добавлено или обновлено записей: ' + (n === true ? 0 : n)); await loadPeopleBase(); render(); }
+    return;
   }
   if (f === 'rmform') {
     const r = S.rm; if (!r) return;
