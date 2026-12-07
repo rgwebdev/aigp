@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Опрос</title>
+<meta name="theme-color" content="#1c0f2e">
+<meta name="robots" content="noindex, nofollow">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&family=Manrope:wght@400;600;700&display=swap&subset=cyrillic" rel="stylesheet">
+<style>
+:root{--night:#1c0f2e;--glow:#2d1650;--line:rgba(246,211,138,.22);--gold:#f6d38a;--coral:#ff6a5c;--ivory:#fff8ec;--mute:#c9bfd9;
+  --green:#2bd16f;--green-d:#1fae58;
+  --display:"Unbounded","Arial Black",system-ui,sans-serif;--body:"Manrope",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:var(--ivory);font:400 17px/1.5 var(--body);
+  background:radial-gradient(900px 600px at 80% -10%,var(--glow),transparent 70%),var(--night);background-attachment:fixed;
+  padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+.ver{position:fixed;top:calc(env(safe-area-inset-top) + 12px);left:10px;font-size:12px;color:var(--mute);opacity:.8;z-index:5;pointer-events:none}
+.wrap{max-width:640px;margin:0 auto;padding:56px 16px 64px}
+h1{font-family:var(--display);font-weight:700;font-size:clamp(22px,5.5vw,30px);line-height:1.2;margin:0 0 12px;overflow-wrap:anywhere}
+.desc{color:var(--mute);white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 26px}
+label{display:block;font-weight:700;margin:20px 0 7px}
+input,textarea{width:100%;font:inherit;font-size:17px;color:var(--ivory);padding:14px 14px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.07)}
+textarea{min-height:150px;resize:vertical}
+input::placeholder,textarea::placeholder{color:rgba(201,191,217,.6)}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.count{font-size:13px;color:var(--mute);text-align:right;margin-top:4px}
+.go{display:block;width:100%;margin-top:26px;min-height:84px;padding:18px 14px;border:0;border-radius:18px;cursor:pointer;
+  background:var(--green);color:#052a14;font:800 clamp(18px,5vw,24px)/1.15 var(--display);letter-spacing:.01em;text-transform:uppercase;
+  box-shadow:0 8px 0 var(--green-d),0 14px 28px rgba(0,0,0,.35);transition:transform .08s,box-shadow .08s}
+.go:hover{filter:brightness(1.05)}
+.go:active{transform:translateY(5px);box-shadow:0 3px 0 var(--green-d),0 6px 14px rgba(0,0,0,.35)}
+.go[disabled]{opacity:.6;cursor:progress;transform:none}
+.err{color:var(--coral);font-weight:700;min-height:1.5em;margin-top:18px}
+.note{font-size:14px;color:var(--mute);margin-top:14px}
+.card{border:1px solid var(--line);background:rgba(255,255,255,.05);border-radius:18px;padding:26px 20px;text-align:center}
+.card h2{font-family:var(--display);font-size:22px;margin:0 0 10px}
+.card p{margin:0;color:var(--mute);overflow-wrap:anywhere}
+.again{margin-top:22px;padding:13px 20px;border-radius:12px;border:1px solid var(--gold);background:none;color:var(--gold);font:700 16px var(--body);cursor:pointer}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<div class="ver">Survey_v.1.001.000</div>
+<main class="wrap">
+
+  <section id="loading"><p class="desc">Загружаю опрос…</p></section>
+
+  <section id="msg" class="hide card" role="status"><h2 id="msg-t"></h2><p id="msg-p"></p></section>
+
+  <section id="form-box" class="hide">
+    <h1 id="t"></h1>
+    <p class="desc" id="d"></p>
+    <form id="f" novalidate>
+      <label for="nm">Имя и Фамилия</label>
+      <input id="nm" maxlength="120" autocomplete="name" placeholder="Например: Иван Петров" required>
+      <label for="an">Ваш ответ</label>
+      <textarea id="an" maxlength="2000" placeholder="Напишите здесь" required></textarea>
+      <div class="count"><span id="cn">0</span> / 2000</div>
+      <button class="go" id="go" type="submit">ВОТ ТАКОЙ МОЙ ОТВЕТ! ОТПРАВИТЬ!</button>
+      <p class="err" id="err" role="alert"></p>
+      <p class="note">Имя и ответ увидят организаторы опроса. Отправить можно несколько раз: каждый ответ записывается отдельно.</p>
+    </form>
+  </section>
+
+  <section id="thanks" class="hide card" role="status">
+    <h2>Ответ записан. Спасибо!</h2>
+    <p id="th-p"></p>
+    <button class="again" id="again" type="button">Отправить ещё один ответ</button>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// ===== Те же две строки, что в index.html и admin.html =====
+const SUPABASE_URL = 'https://dbjhzckxldeylzyecnoj.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_w9pOwvbbrqBHAO_YquVNSA__tmKi929';
+// ==========================================================
+
+// Страница всегда работает «без входа», даже если в этом браузере открыта админка
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
+const $ = s => document.querySelector(s);
+const token = new URLSearchParams(location.search).get('t') || '';
+const only = id => ['loading', 'msg', 'form-box', 'thanks'].forEach(x => $('#' + x).classList.toggle('hide', x !== id));
+function message(title, text){ $('#msg-t').textContent = title; $('#msg-p').textContent = text || ''; only('msg'); }
+
+async function load(){
+  if (!token) return message('Ссылка не полная', 'Откройте опрос по ссылке, которую вам прислали.');
+  const { data, error } = await sb.rpc('public_survey_get', { p_token: token });
+  if (error) return message('Не получилось загрузить опрос', 'Проверьте интернет и обновите страницу.');
+  const s = data && data[0];
+  if (!s) return message('Опрос не найден', 'Проверьте ссылку: возможно, она скопирована не полностью.');
+  if (s.status === 'draft') return message('Опрос ещё не открыт', 'Загляните позже.');
+  document.title = s.title;
+  $('#t').textContent = s.title;
+  $('#d').textContent = s.description || '';
+  $('#d').classList.toggle('hide', !s.description);
+  if (s.status !== 'open') return message(s.title, 'Приём ответов закрыт.');
+  only('form-box');
+}
+
+$('#an').addEventListener('input', () => { $('#cn').textContent = $('#an').value.length; });
+
+let busy = false;
+$('#f').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  if (busy) return;
+  const name = $('#nm').value.trim(), answer = $('#an').value.trim(), err = $('#err');
+  err.textContent = '';
+  if (name.length < 2) { $('#nm').focus(); return err.textContent = 'Напишите имя и фамилию.'; }
+  if (!answer) { $('#an').focus(); return err.textContent = 'Напишите ваш ответ.'; }
+  busy = true; const btn = $('#go'); btn.disabled = true; btn.textContent = 'ОТПРАВЛЯЮ…';
+  const { error } = await sb.rpc('public_survey_submit', { p_token: token, p_name: name, p_answer: answer });
+  busy = false; btn.disabled = false; btn.textContent = 'ВОТ ТАКОЙ МОЙ ОТВЕТ! ОТПРАВИТЬ!';
+  if (error) {
+    // тексты наших ошибок русские и понятные; сетевые и служебные заменяем общей фразой
+    err.textContent = /[А-Яа-яЁё]/.test(error.message || '') ? error.message : 'Не получилось отправить. Проверьте интернет и нажмите кнопку ещё раз: ответ не потерян.';
+    return;
+  }
+  $('#th-p').textContent = name + ', ваш ответ принят.';
+  $('#an').value = ''; $('#cn').textContent = '0';
+  only('thanks'); window.scrollTo(0, 0);
+});
+$('#again').addEventListener('click', () => { only('form-box'); $('#an').focus(); });
+
+load();
+</script>
+</body>
+</html>
